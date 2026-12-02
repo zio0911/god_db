@@ -729,6 +729,55 @@ final class AppState {
         tr("%@ 이(가) 연결돼 있지 않아요. 왼쪽에서 접속을 눌러 다시 연결해 주세요.", "\(profile(tab.profileID)?.name ?? tr("이 탭의 접속"))")
     }
 
+    /// 탭의 연결을 돌려준다. 끊겨 있으면 자동으로 다시 연결한 뒤 돌려준다. (재연결도 실패하면 nil)
+    private func ensuredSession(for tab: QueryTab) async throws -> DBSession? {
+        do {
+            if let s = try await session(for: tab) { return s }
+        } catch let e as DBError where ErrorText.isConnectionLost(e) {
+            // 죽은 세션에서 USE 등이 끊김 오류를 던진 경우 → 아래에서 재연결
+        }
+        guard await autoReconnect(tab.profileID) else { return nil }
+        return try await session(for: tab)
+    }
+
+    /// 끊긴 접속을 조용히 다시 연결한다. 성공하면 true. (connect 과 달리 탭을 새로 열지 않고, 보던 DB 를 유지한다.)
+    /// 비밀번호를 쓸 수 없으면(저장 안 함 등) 조용히 재연결할 수 없어 false — 호출 측이 평소 오류를 보여준다.
+    @discardableResult
+    func autoReconnect(_ id: UUID) async -> Bool {
+        guard let profile = profile(id), profile.kind != .redis else { return false }
+        guard let password = password(for: profile) else { return false }
+        if let old = connections[id]?.session { await old.close() }
+        updateConnection(id) { $0.state = .connecting }
+        let keepDB = connections[id]?.currentDatabase ?? ""
+        do {
+            let s = try await DBSession.connect(profile: profile, password: password,
+                                                passwordProvider: keychainPasswordProvider(profile))
+            updateConnection(id) { $0.session = s; $0.state = .connected }
+            noteConnected(id)
+            if !keepDB.isEmpty { try? await s.use(keepDB) }
+            if let dbs = try? await s.databases() { updateConnection(id) { $0.databases = dbs } }
+            log(.success, .connection, tr("%@ 연결이 끊겨 자동으로 다시 연결했어요.", "\(profile.name)"),
+                audit: AuditRecord(.connect, target: profile.name, result: "자동 재연결",
+                                   statement: tr("쿼리 실행 중 자동 재연결")))
+            return true
+        } catch {
+            let message = logError(error, .connection, context: tr("%@ 자동 재연결 실패", "\(profile.name)"),
+                                   audit: AuditRecord(.connect, target: profile.name, result: "자동 재연결 실패"))
+            updateConnection(id) { $0.state = .failed(message); $0.session = nil }
+            return false
+        }
+    }
+
+    /// 한 문장을 실행한다. (일반 실행 / 실행 계획 공통, 자동 재연결 재시도에서 재사용)
+    private func executeStatement(_ s: DBSession, trimmed: String, finalSQL: String,
+                                  explain: Bool, limit: Int) async throws -> (QueryResult, String?) {
+        if explain {
+            return try await QueryAudit.audited { try await s.explain(trimmed) }
+        }
+        let r = try await QueryAudit.audited { try await s.execute(finalSQL, limit: limit) }
+        return (r, nil)
+    }
+
     /// 선택된 탭에서 sql 실행. explain 이면 실행 계획을 보여준다.
     /// rowLimitOverride: 이번 실행만 다른 행 수 제한 (ID 로 찾기 — 값 개수 이상)
     func run(sql: String, explain: Bool = false, rowLimitOverride: Int? = nil) async {
@@ -748,19 +797,31 @@ final class AppState {
         let streaming = effectiveLimit == 0
         let limit = streaming ? Self.streamPageSize : effectiveLimit
         do {
-            guard let session = try await session(for: tab) else {
+            guard var session = try await ensuredSession(for: tab) else {
                 update(tabID) { $0.error = notConnectedMessage(tab); $0.running = false }
                 log(.warning, .query, notConnectedMessage(tab))
                 return
             }
             let finalSQL = explain ? session.dialect.explain(trimmed).main : trimmed
             update(tabID) { $0.lastSQL = finalSQL }
+            let isRead = explain || AuditRecord.classify(sql: trimmed) == .read
             let result: QueryResult
             var tree: String? = nil
-            if explain {
-                (result, tree) = try await QueryAudit.audited { try await session.explain(trimmed) }
-            } else {
-                result = try await QueryAudit.audited { try await session.execute(finalSQL, limit: limit) }
+            do {
+                (result, tree) = try await executeStatement(session, trimmed: trimmed, finalSQL: finalSQL, explain: explain, limit: limit)
+            } catch {
+                // 실행 도중 연결이 끊겼으면: 다시 연결하고, 조회는 1회 재시도. 수정 쿼리는 중복 실행을 막으려고 안내만.
+                let alive = await session.isConnected
+                let lost = ErrorText.isConnectionLost(error) || !alive
+                guard lost, await autoReconnect(tab.profileID), let s2 = connections[tab.profileID]?.session else { throw error }
+                if !tab.database.isEmpty, await s2.current != tab.database { try? await s2.use(tab.database) }
+                session = s2
+                guard isRead else {
+                    update(tabID) { $0.error = tr("연결이 끊겨 다시 연결했어요. 수정 쿼리는 중복 실행을 막으려고 자동으로 다시 실행하지 않았어요. 다시 실행해 주세요."); $0.running = false }
+                    log(.warning, .query, tr("[%@] 연결이 끊겨 재연결함 · 수정 쿼리는 다시 실행해 주세요 · %@", "\(session.profile.name)", "\(Self.oneLine(trimmed))"))
+                    return
+                }
+                (result, tree) = try await executeStatement(session, trimmed: trimmed, finalSQL: finalSQL, explain: explain, limit: limit)
             }
             var shown = result
             shown.sql = trimmed
@@ -841,7 +902,7 @@ final class AppState {
 
         let session: DBSession
         do {
-            guard let s = try await self.session(for: tab) else {
+            guard let s = try await ensuredSession(for: tab) else {
                 finish(error: notConnectedMessage(tab))
                 return
             }
@@ -938,7 +999,7 @@ final class AppState {
         let index = t.resultIndex
         update(tabID) { $0.pageLoading = true; $0.error = nil }
         do {
-            guard let session = try await session(for: t) else {
+            guard let session = try await ensuredSession(for: t) else {
                 update(tabID) { $0.error = notConnectedMessage(t); $0.pageLoading = false }
                 return
             }
@@ -990,7 +1051,7 @@ final class AppState {
         }
         update(tabID) { $0.pageLoading = true; $0.error = nil }
         do {
-            guard let session = try await self.session(for: t) else {
+            guard let session = try await ensuredSession(for: t) else {
                 update(tabID) { $0.error = notConnectedMessage(t); $0.pageLoading = false }
                 return
             }
@@ -1019,7 +1080,7 @@ final class AppState {
         update(tabID) { $0.pageLoading = true }
         defer { update(tabID) { $0.pageLoading = false } }
         do {
-            guard let session = try await session(for: t), let total = try await QueryAudit.labeled("행 수 세기", { try await session.count(sql) }) else { return }
+            guard let session = try await ensuredSession(for: t), let total = try await QueryAudit.labeled("행 수 세기", { try await session.count(sql) }) else { return }
             update(tabID) {
                 $0.result?.totalCount = total
                 if $0.results.indices.contains(index) { $0.results[index].totalCount = total }
