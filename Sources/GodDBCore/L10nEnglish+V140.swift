@@ -251,6 +251,12 @@ extension L10nEnglish {
         "내보내기 — 모델링 파일(.goddbmodel), 테이블 명세서(엑셀), 다이어그램 PNG 로 저장해요": "Export — save as a model file (.goddbmodel), a table specification (Excel) or a diagram PNG",
         "SQL 추출 — 모델을 CREATE TABLE · FK SQL 로 뽑아 복사하거나 저장해요": "Export SQL — generates CREATE TABLE and FK SQL from the model to copy or save",
         "대상 DB — SQL 추출 문법과 자주 쓰는 타입 목록에 써요": "Target DB — used for the SQL export dialect and the common type list",
+        // 화면 모드 (#207)
+        "화면 모드": "Appearance",
+        "자동 (시스템 설정 따르기)": "Automatic (follow system)",
+        "라이트": "Light",
+        "다크": "Dark",
+        "바꾸면 모든 창(쿼리 편집기 · 결과 표 · 다이어그램 포함)에 바로 적용돼요.": "Applies to every window right away, including the query editor, result grid and diagrams.",
         // AI 입력창 (#203)
         "대기 · %@": "Queued · %@",
         "지금 답을 멈추고 바로 보내기": "Stop the current answer and send now",
