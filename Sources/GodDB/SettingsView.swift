@@ -10,6 +10,13 @@ final class AppSettings {
     var language: AppLanguage {
         didSet { L10n.language = language }
     }
+    /// 화면 모드 (#207). 바꾸면 모든 창에 바로 적용한다.
+    var appearance: AppAppearance {
+        didSet {
+            AppAppearance.current = appearance
+            appearance.apply()
+        }
+    }
 
     /// 입력 중인 주소. 이 PC(localhost) 주소일 때만 저장한다 (다른 서버로 구조 · SQL · 샘플 값이 나가지 않게)
     var ollamaURL: String { didSet { if AISettings.isLocalURL(ollamaURL) { AISettings.url = ollamaURL } } }
@@ -28,12 +35,24 @@ final class AppSettings {
 
     init() {
         language = L10n.language
+        appearance = AppAppearance.current
         ollamaURL = AISettings.url
         tuningModel = AISettings.model
         logFileEnabled = LogFile.enabled
         logRetentionDays = LogFile.retentionDays
         historyKeepDays = QueryHistory.keepDays
         assistantEnabled = UserDefaults.standard.object(forKey: Self.assistantKey) as? Bool ?? true
+    }
+}
+
+extension AppAppearance {
+    /// 앱 전체에 적용: 자동이면 시스템을 따르고(nil), 아니면 그 모드로 고정
+    @MainActor func apply() {
+        switch self {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
     }
 }
 
@@ -89,6 +108,17 @@ struct GeneralSettingsView: View {
                 }
             } header: {
                 Text(tr("언어"))
+            }
+            Section {
+                Picker(tr("화면 모드"), selection: $settings.appearance) {
+                    ForEach(AppAppearance.allCases) { Text($0.displayName).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+                Text(tr("바꾸면 모든 창(쿼리 편집기 · 결과 표 · 다이어그램 포함)에 바로 적용돼요."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text(tr("화면 모드"))
             }
             Section {
                 Picker(tr("실행 시간 제한"), selection: $queryTimeout) {

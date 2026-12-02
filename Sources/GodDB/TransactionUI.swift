@@ -141,6 +141,11 @@ struct TransactionControls: View {
 
 /// 앱 종료 때 커밋하지 않은 트랜잭션이 있으면 묻는다
 final class GodDBAppDelegate: NSObject, NSApplicationDelegate {
+    /// 창이 뜨기 전에 저장된 화면 모드를 적용한다 (#207)
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { AppAppearance.current.apply() }
+    }
+
     /// 종료 직전 쿼리 탭을 바로 저장한다
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated { AppState.shared?.saveTabsNow() }
