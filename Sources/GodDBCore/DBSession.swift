@@ -315,6 +315,57 @@ public actor DBSession {
         return result
     }
 
+    /// SQL Server 배치 실행: `;` 로 쪼개지 않고 한 배치(GO 단위)를 통째로 실행한다.
+    /// DECLARE @… 등 배치 범위 변수가 유지되고, 결과 집합이 여러 개면 모두 돌려준다 (SSMS 처럼).
+    /// 페이징·행 제한은 적용하지 않는다 (배치는 한 번에 실행 — 단일 SELECT 는 execute 를 쓴다).
+    public func executeBatch(_ sql: String, limit: Int) async throws -> [QueryResult] {
+        try checkReadOnly(sql)
+        try await beginIfNeeded(for: sql)
+        guard let mssql = driver as? MSSQLDriver else {
+            // SQL Server 가 아니면 단일 결과로 (배치 실행은 MSSQL 전용 경로)
+            return [try await execute(sql, limit: limit)]
+        }
+        guard mssql.isOpen else { throw DBError.notConnected }
+        running += 1
+        lastActivity = Date()
+        defer { running -= 1; lastActivity = Date() }
+        let started = Date()
+        let sets: [(columns: [String], rows: [[String?]])]
+        do {
+            sets = try await QueryAudit.primary(true) { try await mssql.queryAll(sql) }
+        } catch {
+            if cancelRequested {
+                cancelRequested = false
+                await reopenAfterKill()
+                throw DBError.cancelled
+            }
+            throw error
+        }
+        if cancelRequested { cancelRequested = false; throw DBError.cancelled }
+        let elapsed = Date().timeIntervalSince(started)
+        noteExecuted(sql)
+        guard !sets.isEmpty else {
+            return [QueryResult(columns: [], rows: [], elapsed: elapsed, message: tr("실행 완료"))]
+        }
+        let cap = Self.maxCellCharacters
+        return sets.map { set in
+            var rows = set.rows
+            var truncated = 0
+            for r in rows.indices {
+                for c in rows[r].indices {
+                    if let v = rows[r][c], v.utf8.count > cap, v.count > cap {
+                        rows[r][c] = String(v.prefix(cap)) + "…"
+                        truncated += 1
+                    }
+                }
+            }
+            var result = QueryResult(columns: set.columns, rows: rows, elapsed: elapsed,
+                                     message: set.columns.isEmpty ? tr("결과 없음") : nil)
+            result.truncatedCells = truncated
+            return result
+        }
+    }
+
     /// 읽기전용 접속이면 문장 전체를 검사해 쓰기 · 상태 변경을 막는다
     func checkReadOnly(_ sql: String) throws {
         guard profile.readOnly, let v = SQLText.readOnlyViolation(sql, kind: dialect.kind) else { return }

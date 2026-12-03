@@ -17,14 +17,15 @@ final class EditorController {
     }
 
     /// 선택 영역이 있으면 선택 영역, 없으면 커서가 위치한 구문. (실행 계획용)
-    func sqlToRun() -> String? {
+    /// mssql 이면 커서가 속한 배치(GO 단위)를 돌려준다 — T-SQL 변수가 유지되도록.
+    func sqlToRun(mssql: Bool = false) -> String? {
         guard let tv = textView else { return nil }
         let text = tv.string
         let sel = tv.selectedRange()
         if sel.length > 0, let r = Range(sel, in: text) {
             return String(text[r])
         }
-        return SQLText.statement(in: text, at: sel.location)
+        return SQLText.statement(in: text, at: sel.location, mssql: mssql)
     }
 
     func focus() {

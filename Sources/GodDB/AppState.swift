@@ -870,10 +870,14 @@ final class AppState {
     func runScript(_ statements: [String]) async {
         let list = statements.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         guard !list.isEmpty else { return }
-        if list.count == 1 { await run(sql: list[0]); return }
         guard let i = selectedTabIndex else { return }
         let tab = tabs[i]
         let tabID = tab.id
+        // SQL Server 배치: ;로 나눈 문장이 둘 이상이면 한 배치로 통째 실행한다 (DECLARE @… 변수 유지).
+        let mssql = profile(tab.profileID)?.kind == .mssql
+        func isBatch(_ s: String) -> Bool { mssql && SQLText.statements(in: s).count > 1 }
+        // 단일 문장(단일 SELECT 등)은 페이징·정렬·행 제한·자동 재연결이 있는 기본 경로로.
+        if list.count == 1 && !isBatch(list[0]) { await run(sql: list[0]); return }
         tabs[i].running = true
         armRunTimeout(tabs[i].id)
         tabs[i].error = nil
@@ -914,15 +918,28 @@ final class AppState {
 
         for (n, statement) in list.enumerated() {
             do {
-                var r = try await QueryAudit.audited { try await session.execute(statement, limit: limit) }
-                r.sql = statement
-                if streaming && r.isPaged { r.appendMode = true }
-                results.append(r)
-                let summary = r.columns.isEmpty ? (r.message ?? tr("실행 완료")) : tr("%@행", "\(r.rows.count)") + (r.hasMore ? "+" : "")
-                recordHistory(tab, statement, ms: Int(r.elapsed * 1000), ok: true, summary: summary)
+                let elapsedMs: Int
+                let summary: String
+                if isBatch(statement) {
+                    // 배치 통째 실행 → 결과 집합이 여러 개면 각각 탭으로 보여준다.
+                    let rs = try await QueryAudit.audited { try await session.executeBatch(statement, limit: limit) }
+                    for var r in rs { r.sql = statement; results.append(r) }
+                    let rowCount = rs.reduce(0) { $0 + $1.rows.count }
+                    let withCols = rs.contains { !$0.columns.isEmpty }
+                    summary = withCols ? tr("%@행", "\(rowCount)") : (rs.first?.message ?? tr("실행 완료"))
+                    elapsedMs = Int((rs.first?.elapsed ?? 0) * 1000)
+                } else {
+                    var r = try await QueryAudit.audited { try await session.execute(statement, limit: limit) }
+                    r.sql = statement
+                    if streaming && r.isPaged { r.appendMode = true }
+                    results.append(r)
+                    summary = r.columns.isEmpty ? (r.message ?? tr("실행 완료")) : tr("%@행", "\(r.rows.count)") + (r.hasMore ? "+" : "")
+                    elapsedMs = Int(r.elapsed * 1000)
+                }
+                recordHistory(tab, statement, ms: elapsedMs, ok: true, summary: summary)
                 LogFile.shared.append(LogEntry(level: .success, source: .query, message: "",
                     audit: AuditRecord(AuditRecord.classify(sql: statement), target: auditTarget(tab),
-                                       result: "\(n + 1)/\(list.count) · \(summary) · \(Int(r.elapsed * 1000))ms", statement: statement)))
+                                       result: "\(n + 1)/\(list.count) · \(summary) · \(elapsedMs)ms", statement: statement)))
                 let kw = SQLText.firstKeyword(statement)
                 if ["CREATE", "ALTER", "DROP", "RENAME", "TRUNCATE"].contains(kw) { schemaChanged = true }
                 if kw == "USE" { usedUse = true }

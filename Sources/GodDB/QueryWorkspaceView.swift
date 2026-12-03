@@ -313,14 +313,16 @@ struct QueryTabView: View {
             return
         }
         // 전체 실행: 편집기의 모든 문장. 그 외: 선택 영역이 있으면 그 안의 문장들, 없으면 커서가 있는 문장 하나
+        // SQL Server 는 ;가 아니라 GO 로 배치를 나눈다 (DECLARE @… 변수 공유 유지).
+        let mssql = app.profile(tab.profileID)?.kind == .mssql
         let selected = all ? nil : controller.selectedSQL()
         let statements: [String]
         if all {
-            statements = SQLText.statements(in: tab.text).map(\.sql)
+            statements = SQLText.statements(in: tab.text, mssql: mssql).map(\.sql)
         } else if let selected {
-            statements = SQLText.statements(in: selected).map(\.sql)
+            statements = SQLText.statements(in: selected, mssql: mssql).map(\.sql)
         } else {
-            statements = controller.sqlToRun().map { SQLText.statements(in: $0).map(\.sql) } ?? []
+            statements = controller.sqlToRun(mssql: mssql).map { SQLText.statements(in: $0, mssql: mssql).map(\.sql) } ?? []
         }
         guard !statements.isEmpty else { return }
         let kind = app.profile(tab.profileID)?.kind ?? .mysql

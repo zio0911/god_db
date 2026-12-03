@@ -150,8 +150,23 @@ final class MSSQLDriver: DBDriver, @unchecked Sendable {
         }
     }
 
+    /// 한 배치를 실행하고 컬럼이 있는 모든 결과 집합을 돌려준다. (;로 쪼개지 않는 T-SQL 배치 실행용)
+    func queryAll(_ sql: String) async throws -> [(columns: [String], rows: [[String?]])] {
+        try await withCheckedThrowingContinuation { cont in
+            queue.async {
+                do { cont.resume(returning: try self.runSyncAll(sql)) } catch { cont.resume(throwing: error) }
+            }
+        }
+    }
+
     /// 여러 결과 집합이 오면 컬럼이 있는 첫 번째 집합을 돌려준다. (나머지는 읽고 버림)
     private func runSync(_ sql: String) throws -> (columns: [String], rows: [[String?]]) {
+        try runSyncAll(sql).first ?? ([], [])
+    }
+
+    /// SQL 한 배치를 실행하고 컬럼이 있는 **모든** 결과 집합을 순서대로 돌려준다.
+    /// (SELECT 가 여러 개면 각각 하나의 결과로 — SSMS 처럼. DECLARE·UPDATE 등 결과 없는 배치는 빈 배열)
+    private func runSyncAll(_ sql: String) throws -> [(columns: [String], rows: [[String?]])] {
         guard let p = proc, dbdead(p) == 0 else { throw DBError.notConnected }
         MessageBox.reset()
         func fail() -> MSSQLError {
@@ -162,19 +177,18 @@ final class MSSQLDriver: DBDriver, @unchecked Sendable {
             dbcancel(p)
             throw fail()
         }
-        var columns: [String] = []
-        var rows: [[String?]] = []
-        var captured = false
+        var sets: [(columns: [String], rows: [[String?]])] = []
         while true {
             let rc = dbresults(p)
             if rc == NO_MORE_RESULTS { break }
             if rc == FAIL { dbcancel(p); throw fail() }
             let n = Int(dbnumcols(p))
-            if n == 0 || captured {
+            if n == 0 {
                 while dbnextrow(p) != NO_MORE_ROWS {}
                 continue
             }
-            columns = (1...n).map { String(cString: dbcolname(p, Int32($0))) }
+            let columns = (1...n).map { String(cString: dbcolname(p, Int32($0))) }
+            var rows: [[String?]] = []
             while true {
                 let status = dbnextrow(p)
                 if status == NO_MORE_ROWS { break }
@@ -183,7 +197,7 @@ final class MSSQLDriver: DBDriver, @unchecked Sendable {
                 guard status == REG_ROW else { continue }
                 rows.append((1...n).map { value(p, Int32($0)) })
             }
-            captured = true
+            sets.append((columns, rows))
         }
         // 실행 중 서버 오류(심각도 > 10)가 있었으면 실패로 본다.
         if let error = MessageBox.errors.first(where: { $0.number < 20000 }) { throw error }
@@ -191,7 +205,7 @@ final class MSSQLDriver: DBDriver, @unchecked Sendable {
         // 그때까지 받은 행을 정상 결과처럼 돌려주지 않도록 연결 상태와 DB-Library 오류(20000번대)를 본다.
         // (값 변환 경고 같은 다른 DB-Library 오류는 칸을 비우고 계속한다 — 예전과 같게)
         if dbdead(p) != 0 || MessageBox.errors.contains(where: { Self.connectionErrors.contains($0.number) }) { throw fail() }
-        return (columns, rows)
+        return sets
     }
 
     /// 읽는 도중 연결 문제를 뜻하는 DB-Library 오류: 시간 초과(20003), 읽기 · 쓰기 실패(20004 · 20006),

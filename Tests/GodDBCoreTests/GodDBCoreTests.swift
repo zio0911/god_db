@@ -35,6 +35,32 @@ struct SQLTextTests {
         #expect(SQLText.applyingLimit("SHOW TABLES", limit: 500) == "SHOW TABLES")
         #expect(SQLText.applyingLimit("SELECT 1", limit: 0) == "SELECT 1")
     }
+
+    // SQL Server 는 ;가 아니라 GO 로만 배치를 나눈다 — DECLARE @… 변수가 다음 문장에서 유지되도록.
+    @Test func mssqlKeepsDeclareBatchAsOneStatement() {
+        let sql = "DECLARE @x INT = 1;\nDECLARE @y INT = 2;\nSELECT @x + @y;"
+        // 기본(MySQL 등): ;로 3개로 쪼갠다
+        #expect(SQLText.statements(in: sql).count == 3)
+        // SQL Server: GO 가 없으니 전체가 한 배치
+        let batches = SQLText.statements(in: sql, mssql: true).map(\.sql)
+        #expect(batches.count == 1)
+        #expect(batches[0].contains("DECLARE @x") && batches[0].contains("SELECT @x + @y"))
+    }
+
+    @Test func mssqlSplitsOnGoOnly() {
+        let sql = "SELECT 1;\nSELECT 2;\nGO\nSELECT 3;"
+        let batches = SQLText.statements(in: sql, mssql: true).map(\.sql)
+        #expect(batches.count == 2)
+        #expect(batches[0].contains("SELECT 1") && batches[0].contains("SELECT 2"))
+        #expect(batches[1].contains("SELECT 3"))
+    }
+
+    @Test func mssqlBatchStatementAtCursor() {
+        let sql = "DECLARE @x INT = 1;\nSELECT @x;"
+        let cursor = (sql as NSString).range(of: "SELECT").location
+        // 커서가 어디 있든 배치 전체를 돌려준다 (변수 유지)
+        #expect(SQLText.statement(in: sql, at: cursor, mssql: true) == sql)
+    }
 }
 
 @Suite("SchemaDiff")
