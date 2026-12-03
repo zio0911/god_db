@@ -166,6 +166,22 @@ public enum ErrorText {
         return false
     }
 
+    /// 연결이 끊겨서 다시 연결해야 하는 오류인지. 자동 재연결 판단에 쓴다.
+    /// (대부분의 드라이버는 끊긴 뒤 다음 실행 때 DBError.notConnected 를 던진다. 그 외 서버/전송 오류 코드도 함께 본다.)
+    public static func isConnectionLost(_ error: any Error) -> Bool {
+        if let e = error as? DBError, case .notConnected = e { return true }
+        if case .server(let packet)? = error as? MySQLError {
+            let c = packet.errorCode.rawValue
+            return c == 2006 || c == 2013 || c == 2055   // server gone / lost during query / lost connection
+        }
+        if let pg = error as? PSQLError, let s = pg.serverInfo?[.sqlState],
+           ["08000", "08003", "08006", "57P01", "57P02", "57P03"].contains(s) { return true }
+        if let ms = error as? MSSQLError {
+            return [20017, 20047, 20006, 20004, 20019].contains(ms.number)   // dropped / read-write failed / dead
+        }
+        return false
+    }
+
     static func postgresHint(_ state: String) -> String? {
         switch state {
         case "28P01", "28000": return tr("사용자 이름 또는 비밀번호가 틀렸어요. 접속 편집에서 비밀번호를 다시 입력해 주세요.")

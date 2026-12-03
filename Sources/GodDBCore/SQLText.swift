@@ -7,7 +7,9 @@ public enum SQLText {
     /// 반환값의 range 는 원문(UTF-16 오프셋) 기준이다.
     /// - MySQL `DELIMITER $$` 줄을 만나면 그 뒤로는 그 구분자로 나눈다 (DELIMITER 줄은 실행하지 않음)
     /// - SQL Server `GO` 줄이 하나라도 있으면 GO 로만 나눈다 (배치 안의 세미콜론은 나누지 않음 — 프로시저 본문 보호)
-    public static func statements(in text: String) -> [(sql: String, range: Range<Int>)] {
+    /// - mssql: SQL Server 는 세미콜론이 아니라 `GO` 로만 배치를 나눈다 (`GO` 가 없으면 전체가 한 배치).
+    ///   T-SQL 변수(DECLARE @…)는 배치 범위라 `;` 로 쪼개면 다음 문장에서 사라지기 때문.
+    public static func statements(in text: String, mssql: Bool = false) -> [(sql: String, range: Range<Int>)] {
         let chars = Array(text.utf16)
         var result: [(String, Range<Int>)] = []
         var start = 0
@@ -24,7 +26,7 @@ public enum SQLText {
         let dollar = UInt16(UInt8(ascii: "$"))
         let quotes: Set<UInt16> = [UInt16(UInt8(ascii: "'")), UInt16(UInt8(ascii: "\"")), backtick]
         var delimiter: [UInt16] = [semicolon]
-        let goMode = text.range(of: #"(?im)^[ \t]*GO([ \t]+\d+)?[ \t]*;?[ \t]*$"#, options: .regularExpression) != nil
+        let goMode = mssql || text.range(of: #"(?im)^[ \t]*GO([ \t]+\d+)?[ \t]*;?[ \t]*$"#, options: .regularExpression) != nil
 
         /// i 에서 시작하는 한 줄 (줄바꿈 제외)과 다음 줄 시작 위치
         func line(at i: Int) -> (String, Int) {
@@ -122,8 +124,8 @@ public enum SQLText {
     }
 
     /// 커서 위치(UTF-16 오프셋)가 속한 구문. 구문 사이 공백에 있으면 바로 앞 구문을 고른다.
-    public static func statement(in text: String, at cursor: Int) -> String? {
-        let all = statements(in: text)
+    public static func statement(in text: String, at cursor: Int, mssql: Bool = false) -> String? {
+        let all = statements(in: text, mssql: mssql)
         if let hit = all.first(where: { $0.range.lowerBound <= cursor && cursor <= $0.range.upperBound }) {
             return hit.sql
         }

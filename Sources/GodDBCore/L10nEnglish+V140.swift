@@ -263,5 +263,11 @@ extension L10nEnglish {
         "대기에서 빼기": "Remove from queue",
         "Enter 보내기 (답하는 중이면 대기, 대기 글의 ↑ 로 바로 보내기) · Shift+Enter 줄바꿈": "Enter to send (queued while answering; ↑ on a queued message sends it now) · Shift+Enter for a new line",
         "멈추기 (대기 글은 입력창으로 돌아와요)": "Stop (queued messages go back to the input)",
+        // 자동 재연결 (#209)
+        "%@ 연결이 끊겨 자동으로 다시 연결했어요.": "%@ was disconnected, so it was reconnected automatically.",
+        "쿼리 실행 중 자동 재연결": "Auto-reconnected while running a query",
+        "%@ 자동 재연결 실패": "Couldn't auto-reconnect %@",
+        "연결이 끊겨 다시 연결했어요. 수정 쿼리는 중복 실행을 막으려고 자동으로 다시 실행하지 않았어요. 다시 실행해 주세요.": "The connection dropped and was re-established. The change was not re-run automatically to avoid running it twice — please run it again.",
+        "[%@] 연결이 끊겨 재연결함 · 수정 쿼리는 다시 실행해 주세요 · %@": "[%@] Reconnected after a dropped connection · please re-run the change · %@",
     ]
 }
