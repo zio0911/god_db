@@ -50,20 +50,36 @@ struct TabStrip: View {
     @Environment(AppState.self) private var app
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                ForEach(app.tabs) { tab in
-                    TabChip(tab: tab, selected: tab.id == app.selectedTabID)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(app.tabs) { tab in
+                        TabChip(tab: tab, selected: tab.id == app.selectedTabID)
+                            .id(tab.id)
+                    }
+                    Button { app.addTab() } label: { Image(systemName: "plus") }
+                        .buttonStyle(.borderless)
+                        .help(app.selectedProfile.map { tr("%@ / %@ 에 새 쿼리 탭 (⌘T)", "\($0.name)", "\(app.currentDatabase)") }
+                              ?? tr("접속을 먼저 연결하세요"))
+                        .disabled(app.state != .connected)
+                        .padding(.leading, 4)
                 }
-                Button { app.addTab() } label: { Image(systemName: "plus") }
-                    .buttonStyle(.borderless)
-                    .help(app.selectedProfile.map { tr("%@ / %@ 에 새 쿼리 탭 (⌘T)", "\($0.name)", "\(app.currentDatabase)") }
-                          ?? tr("접속을 먼저 연결하세요"))
-                    .disabled(app.state != .connected)
-                    .padding(.leading, 4)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            // 탭이 새로 열리거나 선택이 바뀌면 그 탭이 보이도록 스크롤한다.
+            .onChange(of: app.selectedTabID) { _, id in scrollTo(id, proxy) }
+            .onChange(of: app.tabs.count) { _, _ in scrollTo(app.selectedTabID, proxy) }
+            .onAppear { scrollTo(app.selectedTabID, proxy) }
+        }
+    }
+
+    private func scrollTo(_ id: UUID?, _ proxy: ScrollViewProxy) {
+        guard let id else { return }
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                proxy.scrollTo(id, anchor: .trailing)
+            }
         }
     }
 }
