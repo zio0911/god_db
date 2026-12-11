@@ -325,11 +325,26 @@ final class RedisWorkspace {
 
     // MARK: - 키 목록
 
+    /// 처음 열 때 자동으로 이어 받는 상한. 몇 천 개 규모는 버튼 없이 다 보이고,
+    /// 이보다 많으면 보호를 위해 "키 더 불러오기" 로 넘긴다.
+    static let autoKeyCap = 10_000
+
     func reloadKeys() async {
         meta = [:]
         keys = []
         nextCursor = nil
-        await loadMoreKeys(from: "0")
+        await loadKeysUntilCap(from: "0")
+    }
+
+    /// 커서가 끝나거나 상한에 닿을 때까지 자동으로 이어 받는다. (버튼 없이 다 보이게)
+    /// batches 는 한 번에 이어 받는 횟수 상한 — 아주 큰·드문드문한 키스페이스에서 너무 오래 끌지 않게.
+    func loadKeysUntilCap(from cursor: String? = nil, batches: Int = 30) async {
+        await loadMoreKeys(from: cursor)
+        var rounds = 0
+        while nextCursor != nil, keys.count < Self.autoKeyCap, rounds < batches {
+            await loadMoreKeys()
+            rounds += 1
+        }
     }
 
     func loadMoreKeys(from cursor: String? = nil) async {
