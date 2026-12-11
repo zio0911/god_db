@@ -80,7 +80,7 @@ struct RedshiftDialectTests {
         p.port = 15439
         p.type = .postgres
         #expect(p.port == 15439 && !p.redshift)
-        #expect(ConnectionType.allCases.map(\.title) == ["MySQL", "PostgreSQL", "Redshift", "SQL Server", "Redis"])
+        #expect(ConnectionType.allCases.map(\.title) == ["MySQL", "PostgreSQL", "Redshift", "SQL Server", "Redis", "Elasticsearch / OpenSearch"])
 
         // 저장 · 읽기, 예전 파일(redshift 없음)은 false
         var r = ConnectionProfile(kind: .postgres)
