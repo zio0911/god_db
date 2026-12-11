@@ -55,7 +55,7 @@ public enum AssistantAI {
               JOIN sys.schemas s ON s.schema_id = t.schema_id
              GROUP BY s.name, t.name
             """
-        case .redis:
+        case .redis, .elasticsearch:
             return nil
         }
     }

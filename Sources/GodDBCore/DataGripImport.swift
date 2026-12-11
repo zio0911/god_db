@@ -190,7 +190,7 @@ public enum DataGripImport {
             if let v = params["ssl"]?.lowercased() { p.useTLS = v == "true" }
         case .mssql:
             if let v = params["encrypt"]?.lowercased() { p.useTLS = v == "true" || v == "strict" || v == "mandatory" }
-        case .redis:
+        case .redis, .elasticsearch:
             if let v = params["ssl"]?.lowercased() { p.useTLS = v == "true" }
         }
         return p

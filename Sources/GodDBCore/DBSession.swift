@@ -137,7 +137,7 @@ public actor DBSession {
         case .mysql: try await MySQLDriver.connect(endpoint)
         case .postgres: try await PostgresDriver.connect(endpoint)
         case .mssql: try await MSSQLDriver.connect(endpoint)
-        case .redis: throw DBError.notConnected  // Redis 는 RedisSession 을 쓴다
+        case .redis, .elasticsearch: throw DBError.notConnected  // Redis 는 RedisSession 을 쓴다
         }
         let d = AuditingDriver(inner, name: endpoint.auditName, database: endpoint.database)
         if kind == .mssql {
@@ -577,7 +577,7 @@ public actor DBSession {
     private func currentContainer() async throws -> String? {
         let sql: String
         switch profile.kind {
-        case .mysql, .redis: sql = "SELECT DATABASE()"
+        case .mysql, .redis, .elasticsearch: sql = "SELECT DATABASE()"
         case .postgres: sql = "SELECT current_schema()"
         case .mssql: sql = "SELECT DB_NAME()"
         }

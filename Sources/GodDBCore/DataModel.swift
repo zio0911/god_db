@@ -391,7 +391,7 @@ extension DataModel {
     static func extra(_ c: ModelColumn, kind: DatabaseKind) -> String {
         guard c.autoIncrement else { return "" }
         switch kind {
-        case .mysql, .redis: return "auto_increment"
+        case .mysql, .redis, .elasticsearch: return "auto_increment"
         case .postgres: return "identity"
         case .mssql: return "identity"
         }
@@ -486,7 +486,7 @@ extension DataModel {
 
     func dropFKSQL(_ fk: ForeignKeyMeta, dialect: any SQLDialect) -> String {
         switch dialect.kind {
-        case .mysql, .redis:
+        case .mysql, .redis, .elasticsearch:
             return "ALTER TABLE \(dialect.quoteTable(fk.table)) DROP FOREIGN KEY \(dialect.quoteIdent(fk.name));"
         case .postgres, .mssql:
             return "ALTER TABLE \(dialect.quoteTable(fk.table)) DROP CONSTRAINT \(dialect.quoteIdent(fk.name));"
@@ -586,7 +586,7 @@ extension DataModel {
     /// 타입 칸 메뉴에 보일 자주 쓰는 타입
     public static func commonTypes(_ kind: DatabaseKind) -> [String] {
         switch kind {
-        case .mysql, .redis:
+        case .mysql, .redis, .elasticsearch:
             return ["bigint", "int", "smallint", "tinyint(1)", "decimal(12,2)", "varchar(50)", "varchar(100)", "varchar(255)",
                     "char(1)", "text", "longtext", "json", "date", "datetime", "datetime(3)", "timestamp"]
         case .postgres:

@@ -25,7 +25,7 @@ extension SQLDialect {
         if let pg = self as? PostgresDialect, pg.redshift { return pg.redshiftForeignKeysSQL(schema) }
         let s = quoteString(schema)
         switch kind {
-        case .mysql, .redis:
+        case .mysql, .redis, .elasticsearch:
             return """
             SELECT TABLE_NAME, CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME, ORDINAL_POSITION
               FROM information_schema.KEY_COLUMN_USAGE

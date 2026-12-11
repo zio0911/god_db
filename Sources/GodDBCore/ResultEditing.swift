@@ -272,7 +272,7 @@ extension SQLDialect {
     /// 16진수 → 바이너리 값 (0x 없이 넘긴다)
     public func binaryLiteral(hex: String) -> String {
         switch kind {
-        case .mysql, .redis: return "X'\(hex)'"
+        case .mysql, .redis, .elasticsearch: return "X'\(hex)'"
         case .postgres: return "decode('\(hex)', 'hex')"
         case .mssql: return hex.isEmpty ? "0x" : "0x\(hex)"
         }
@@ -280,7 +280,7 @@ extension SQLDialect {
 
     public var beginSQL: String {
         switch kind {
-        case .mysql, .redis: return "START TRANSACTION"
+        case .mysql, .redis, .elasticsearch: return "START TRANSACTION"
         case .postgres: return "BEGIN"
         case .mssql: return "BEGIN TRANSACTION"
         }
@@ -292,7 +292,7 @@ extension SQLDialect {
         switch kind {
         case .mysql: return "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY"
         case .postgres: return isRedshift ? nil : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
-        case .mssql, .redis: return nil
+        case .mssql, .redis, .elasticsearch: return nil
         }
     }
 

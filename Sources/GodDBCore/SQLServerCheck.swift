@@ -24,7 +24,7 @@ public enum SQLServerCheck {
         case .mysql: return ["SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH"].contains(first)
         case .postgres: return ["SELECT", "INSERT", "UPDATE", "DELETE", "VALUES", "WITH"].contains(first)
         case .mssql: return ["SELECT", "INSERT", "UPDATE", "DELETE", "WITH", "MERGE"].contains(first)
-        case .redis: return false
+        case .redis, .elasticsearch: return false
         }
     }
 
@@ -41,7 +41,7 @@ public enum SQLServerCheck {
             return (["PREPARE \(name) AS " + body], ["DEALLOCATE \(name)"])
         case .mssql:
             return (["EXEC sp_describe_first_result_set @tsql = N'" + body.replacingOccurrences(of: "'", with: "''") + "'"], [])
-        case .redis:
+        case .redis, .elasticsearch:
             return ([], [])
         }
     }
@@ -65,7 +65,7 @@ public enum SQLServerCheck {
             return m.contains("not supported in the prepared statement protocol")
         case .postgres:
             return m.contains("already exists")
-        case .redis:
+        case .redis, .elasticsearch:
             return true
         }
     }

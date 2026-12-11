@@ -37,10 +37,11 @@ struct ConnectionEditorView: View {
             Form {
                 Section(tr("일반")) {
                     // Redshift 는 PostgreSQL 프로토콜 (kind .postgres + redshift), 포트 5439 · TLS 켬
-                    Picker(tr("DB 종류"), selection: $profile.type) {
-                        ForEach(ConnectionType.allCases) { Text($0.title).tag($0) }
+                    // 종류가 늘어 세그먼트가 밀려서 아이콘 버튼식(2열)으로 — 한눈에 보이게
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(tr("DB 종류")).font(.caption).foregroundStyle(.secondary)
+                        DBTypePicker(selection: $profile.type)
                     }
-                    .pickerStyle(.segmented)
                     TextField(tr("이름"), text: $profile.name)
                     HStack {
                         TextField(tr("그룹"), text: $profile.group, prompt: Text(tr("비우면 그룹 없음")))
@@ -150,6 +151,8 @@ struct ConnectionEditorView: View {
                         TextField(tr("DB 번호"), text: $profile.database, prompt: Text("0"))
                         Text(tr("0~15 (서버 설정에 따라 다름). 연결한 뒤 사이드바에서 바꿀 수 있어요. ElastiCache 전송 중 암호화를 쓰면 TLS 를 켜세요."))
                             .font(.caption).foregroundStyle(.secondary)
+                    case .elasticsearch:
+                        EmptyView()
                     }
                     Toggle(tr("TLS 사용"), isOn: $profile.useTLS)
                     if profile.useTLS {
