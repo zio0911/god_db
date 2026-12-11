@@ -92,38 +92,48 @@ struct ConnectionEditorView: View {
                     }
                     TextField(profile.kind == .redis ? tr("ACL 사용자 (선택)") : tr("사용자"), text: $profile.username,
                               prompt: profile.kind == .redis ? Text(tr("비우면 비밀번호만으로 AUTH")) : nil)
-                    PasswordField(title: tr("비밀번호"), text: $password,
-                                  needsAuthentication: showsSavedPassword,
-                                  authenticationReason: tr("'%@' 접속의 저장된 비밀번호를 보려고 해요", "\(profile.name)"),
-                                  onAuthenticatedReveal: {
-                                      app.log(.info, .app, tr("%@ 저장된 비밀번호 보기 (본인 확인)", "\(profile.name)"),
-                                              audit: AuditRecord(.settings, target: profile.name, result: "저장된 비밀번호 보기"))
-                                  })
-                        .onChange(of: password) {
-                            passwordChanged = true
-                            if password.isEmpty { showsSavedPassword = false }
-                        }
-                    Toggle(tr("비밀번호 저장 (macOS 키체인)"), isOn: $profile.savePassword)
-                    if profile.savePassword {
-                        HStack(spacing: 6) {
-                            Image(systemName: hasSavedPassword ? "checkmark.seal.fill" : "seal")
-                                .foregroundStyle(hasSavedPassword ? .green : .secondary)
-                            Text(hasSavedPassword ? tr("키체인에 저장된 비밀번호가 있어요.") : tr("저장된 비밀번호가 없어요. 입력 후 저장하면 키체인에 보관돼요."))
-                                .font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            if hasSavedPassword {
-                                Button(tr("저장된 비밀번호 지우기")) {
-                                    Keychain.deletePassword(for: profile.id)
-                                    password = ""
-                                    hasSavedPassword = false
-                                    showsSavedPassword = false
-                                }
-                                .controlSize(.small)
+                    Toggle(tr("비밀번호 없음 (빈 비밀번호로 연결, 안 물어봄)"), isOn: $profile.noPassword)
+                        .onChange(of: profile.noPassword) {
+                            if profile.noPassword {
+                                password = ""
+                                passwordChanged = true
+                                showsSavedPassword = false
                             }
                         }
-                    } else {
-                        Text(tr("연결할 때마다 비밀번호를 물어봐요. (앱 실행 중에는 기억)"))
-                            .font(.caption).foregroundStyle(.secondary)
+                    if !profile.noPassword {
+                        PasswordField(title: tr("비밀번호"), text: $password,
+                                      needsAuthentication: showsSavedPassword,
+                                      authenticationReason: tr("'%@' 접속의 저장된 비밀번호를 보려고 해요", "\(profile.name)"),
+                                      onAuthenticatedReveal: {
+                                          app.log(.info, .app, tr("%@ 저장된 비밀번호 보기 (본인 확인)", "\(profile.name)"),
+                                                  audit: AuditRecord(.settings, target: profile.name, result: "저장된 비밀번호 보기"))
+                                      })
+                            .onChange(of: password) {
+                                passwordChanged = true
+                                if password.isEmpty { showsSavedPassword = false }
+                            }
+                        Toggle(tr("비밀번호 저장 (macOS 키체인)"), isOn: $profile.savePassword)
+                        if profile.savePassword {
+                            HStack(spacing: 6) {
+                                Image(systemName: hasSavedPassword ? "checkmark.seal.fill" : "seal")
+                                    .foregroundStyle(hasSavedPassword ? .green : .secondary)
+                                Text(hasSavedPassword ? tr("키체인에 저장된 비밀번호가 있어요.") : tr("저장된 비밀번호가 없어요. 입력 후 저장하면 키체인에 보관돼요."))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                if hasSavedPassword {
+                                    Button(tr("저장된 비밀번호 지우기")) {
+                                        Keychain.deletePassword(for: profile.id)
+                                        password = ""
+                                        hasSavedPassword = false
+                                        showsSavedPassword = false
+                                    }
+                                    .controlSize(.small)
+                                }
+                            }
+                        } else {
+                            Text(tr("연결할 때마다 비밀번호를 물어봐요. (앱 실행 중에는 기억)"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                     switch profile.kind {
                     case .postgres:
