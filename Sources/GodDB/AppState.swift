@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import GodDBCore
 import Observation
+import SwiftUI
 
 /// DDL·정의를 연 탭이 어디서 왔는지 (생성문 새로고침용)
 enum TabSource: Equatable {
@@ -64,6 +65,9 @@ struct QueryTab: Identifiable {
     /// 파일에 마지막으로 저장한 내용 (바뀌었는지 표시)
     var savedText: String?
     var isDirty: Bool { fileURL != nil && text != savedText }
+
+    /// 탭이 사라진 순간에 읽히는 안전 바인딩용 빈 탭 (화면엔 쓰이지 않음, 크래시 방지용).
+    static let placeholder = QueryTab(profileID: UUID(), database: "", number: 0)
 }
 
 enum MainMode: String, CaseIterable, Identifiable {
@@ -622,6 +626,16 @@ final class AppState {
     }
 
     var selectedTab: QueryTab? { selectedTabIndex.map { tabs[$0] } }
+
+    /// 탭 id 로 안전하게 바인딩한다. 접근할 때마다 현재 인덱스를 다시 찾으므로,
+    /// 탭이 닫혀 배열이 줄어든 뒤 옛 인덱스로 읽어 범위를 넘는 크래시가 없다.
+    /// (인덱스 고정 바인딩 `$tabs[i]` 는 이미 등록된 ⌘↩ 등 액션이 옛 i 로 읽어 죽을 수 있다.)
+    func tabBinding(_ id: UUID) -> Binding<QueryTab> {
+        Binding(
+            get: { self.tabs.first { $0.id == id } ?? QueryTab.placeholder },
+            set: { v in if let i = self.tabs.firstIndex(where: { $0.id == id }) { self.tabs[i] = v } }
+        )
+    }
 
     /// 새 쿼리 탭. 기본은 사이드바에서 보고 있는 접속 / DB.
     @discardableResult
