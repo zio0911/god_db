@@ -815,6 +815,8 @@ struct RedisConsoleView: View {
                                     }
                                     .buttonStyle(.borderless)
                                     .help(tr("편집기에 다시 넣기"))
+                                    CopyButton(title: "") { e.output }
+                                        .help(tr("이 결과 복사"))
                                 }
                                 Text(e.output)
                                     .foregroundStyle(e.isError ? .red : .primary)
@@ -826,6 +828,8 @@ struct RedisConsoleView: View {
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // 결과 전체를 가로질러 드래그로 긁어 복사할 수 있게 (개별 결과 복사 버튼은 그대로)
+                    .textSelection(.enabled)
                 }
                 .onChange(of: ws.console.count) {
                     if let last = ws.console.last { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -865,6 +869,11 @@ struct RedisConsoleView: View {
                         .menuIndicator(.hidden)
                         .fixedSize()
                         .help(tr("이전 명령을 편집기에 넣기"))
+                    CopyButton(title: tr("전체 복사")) {
+                        ws.console.map { "db\($0.db)> \($0.command)\n\($0.output)" }.joined(separator: "\n\n")
+                    }
+                    .disabled(ws.console.isEmpty)
+                    .help(tr("모든 결과를 명령과 함께 복사"))
                     Button(tr("결과 지우기")) { ws.console = [] }
                 }
                 .buttonStyle(.hover)
