@@ -794,45 +794,57 @@ struct RedisConsoleView: View {
         return c.isEmpty ? nil : c.prefix(8).joined(separator: "  ")
     }
 
+    /// 결과 전체를 하나의 선택 가능한 텍스트로 (명령 줄 + 결과, 오류는 빨강). 끊김 없는 드래그 복사용.
+    private var consoleTranscript: AttributedString {
+        let mono = Font.system(.callout, design: .monospaced)
+        var s = AttributedString()
+        for (i, e) in ws.console.enumerated() {
+            var head = AttributedString("db\(e.db)> ")
+            head.foregroundColor = .secondary
+            head.font = mono
+            var cmd = AttributedString(e.command)
+            cmd.font = mono.bold()
+            s += head
+            s += cmd
+            if e.millis > 0 {
+                var ms = AttributedString("  \(e.millis)ms")
+                ms.foregroundColor = .secondary
+                ms.font = .system(.caption, design: .monospaced)
+                s += ms
+            }
+            s += AttributedString("\n")
+            var out = AttributedString(e.output)
+            out.font = mono
+            out.foregroundColor = e.isError ? .red : .primary
+            s += out
+            if i < ws.console.count - 1 { s += AttributedString("\n\n") }
+        }
+        return s
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // 결과
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        if ws.console.isEmpty {
-                            Text(tr("아래 편집기에 명령을 한 줄에 하나씩 쓰고 ⌘↩ 또는 실행을 누르세요. 선택 영역이 있으면 그 줄만 실행해요. 결과는 여기에 쌓여요. 구독은 Pub/Sub 탭에서 해요."))
-                                .foregroundStyle(.secondary).font(.callout)
-                        }
-                        ForEach(ws.console) { e in
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack {
-                                    Text("\(Text("db\(e.db)> ").foregroundStyle(.secondary))\(Text(e.command).bold())")
-                                    Spacer()
-                                    if e.millis > 0 { Text("\(e.millis)ms").font(.caption).foregroundStyle(.secondary) }
-                                    Button { ws.workbench += (ws.workbench.hasSuffix("\n") || ws.workbench.isEmpty ? "" : "\n") + e.command + "\n" } label: {
-                                        Image(systemName: "arrow.down.doc")
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .help(tr("편집기에 다시 넣기"))
-                                    CopyButton(title: "") { e.output }
-                                        .help(tr("이 결과 복사"))
-                                }
-                                Text(e.output)
-                                    .foregroundStyle(e.isError ? .red : .primary)
-                                    .textSelection(.enabled)
-                            }
+                    if ws.console.isEmpty {
+                        Text(tr("아래 편집기에 명령을 한 줄에 하나씩 쓰고 ⌘↩ 또는 실행을 누르세요. 선택 영역이 있으면 그 줄만 실행해요. 결과는 여기에 쌓여요. 구독은 Pub/Sub 탭에서 해요."))
+                            .foregroundStyle(.secondary).font(.callout)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                    } else {
+                        // 결과 전체를 하나의 연속된 선택 텍스트로 — 터미널처럼 결과 경계와 상관없이 끊김 없이 드래그 복사된다.
+                        // 한 결과만 긁으면 그 결과만 복사(개별 복사), 전부 긁으면 전체 복사와 같다. 명령 다시 넣기는 위 시계 메뉴로.
+                        Text(consoleTranscript)
                             .font(.system(.callout, design: .monospaced))
-                            .id(e.id)
-                        }
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .id("console-bottom")
                     }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // 결과 전체를 가로질러 드래그로 긁어 복사할 수 있게 (개별 결과 복사 버튼은 그대로)
-                    .textSelection(.enabled)
                 }
                 .onChange(of: ws.console.count) {
-                    if let last = ws.console.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                    withAnimation { proxy.scrollTo("console-bottom", anchor: .bottom) }
                 }
             }
             .background(Color(nsColor: .textBackgroundColor))
