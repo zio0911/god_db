@@ -9,9 +9,11 @@ struct QueryWorkspaceView: View {
         VStack(spacing: 0) {
             TabStrip()
             Divider()
-            if let i = app.selectedTabIndex {
-                QueryTabView(tab: $app.tabs[i])
-                    .id(app.tabs[i].id)
+            if let id = app.selectedTabID, app.tabs.contains(where: { $0.id == id }) {
+                // 인덱스 고정 바인딩($app.tabs[i])은 탭이 닫히면 이미 등록된 ⌘↩ 액션이
+                // 옛 인덱스로 배열을 읽어 범위 초과 크래시를 낸다. id 기반 안전 바인딩을 쓴다.
+                QueryTabView(tab: app.tabBinding(id))
+                    .id(id)
             } else {
                 emptyState
             }
