@@ -138,6 +138,8 @@ extension L10nEnglish {
         "아직 실행한 명령이 없어요.": "No commands run yet.",
         "이전 명령을 편집기에 넣기": "Insert a previous command into the editor",
         "편집기에 다시 넣기": "Put back into the editor",
+        "이 결과 복사": "Copy this result",
+        "모든 결과를 명령과 함께 복사": "Copy all results with their commands",
         "Redis 는 스키마 비교를 지원하지 않아요.": "Schema compare is not available for Redis.",
         "구분자": "Delimiter",
         "남은 시간 %@": "Expires in %@",
