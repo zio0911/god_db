@@ -12,6 +12,7 @@ extension L10nEnglish {
         "운영 접속 자동 끊기: %@분": "Production auto-disconnect: %@ min",
         "운영 접속을 이 시간 동안 쓰지 않으면 연결을 끊어요. 커밋하지 않은 변경이 있으면 끊지 않고 알려 줘요. 쿼리 탭은 남고, 다시 실행하면 다시 연결해요.": "Disconnects a production connection after this much idle time. If there are uncommitted changes it only warns. Query tabs stay, and running again reconnects.",
         "운영 접속 %@ 에 커밋하지 않은 변경이 있어 자동으로 끊지 않았어요": "Production connection %@ has uncommitted changes, so it wasn't disconnected automatically",
+        "운영 접속 %@ 에 저장하지 않은 편집이 있어 자동으로 끊지 않았어요": "Production connection %@ has unsaved edits, so it wasn't disconnected automatically",
         "운영 접속 %@ 을 %@ 동안 쓰지 않아 끊었어요": "Disconnected production connection %@ after %@ of inactivity",
         "%@분": "%@ min",
         "끔": "Off",
