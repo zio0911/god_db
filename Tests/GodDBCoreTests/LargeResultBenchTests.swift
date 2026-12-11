@@ -26,7 +26,7 @@ struct LargeResultBenchTests {
             guard let port = env["GODDB_BENCH_MSSQL_PORT"].flatMap(Int.init) else { return nil }
             s = try await DBSession.connect(profile: ConnectionProfile(kind: .mssql, name: "bench", host: "127.0.0.1", port: port,
                 username: "sa", database: "GODDB_BENCH", useTLS: false), password: env["GODDB_BENCH_PASSWORD"] ?? "")
-        case .redis: return nil
+        case .redis, .elasticsearch: return nil
         }
         guard (try? await s.count("SELECT * FROM tb_bench_member")) == 1_000_000 else { await s.close(); return nil }
         return s

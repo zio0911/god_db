@@ -6,6 +6,7 @@ public enum DatabaseKind: String, Codable, CaseIterable, Identifiable, Sendable 
     case postgres
     case mssql
     case redis
+    case elasticsearch
 
     public var id: String { rawValue }
 
@@ -15,6 +16,7 @@ public enum DatabaseKind: String, Codable, CaseIterable, Identifiable, Sendable 
         case .postgres: return "PostgreSQL"
         case .mssql: return "SQL Server"
         case .redis: return "Redis"
+        case .elasticsearch: return "Elasticsearch"
         }
     }
 
@@ -24,6 +26,7 @@ public enum DatabaseKind: String, Codable, CaseIterable, Identifiable, Sendable 
         case .postgres: return 5432
         case .mssql: return 1433
         case .redis: return 6379
+        case .elasticsearch: return 9200
         }
     }
 
@@ -33,7 +36,7 @@ public enum DatabaseKind: String, Codable, CaseIterable, Identifiable, Sendable 
     }
 
     /// SQL DB 인지 (Redis 는 아님)
-    public var isSQL: Bool { self != .redis }
+    public var isSQL: Bool { self != .redis && self != .elasticsearch }
 }
 
 /// Redis 접속 방식
@@ -147,7 +150,7 @@ public struct ConnectionProfile: Codable, Identifiable, Hashable, Sendable {
 
 /// 새 접속 화면에서 고르는 DB 종류. Redshift 는 PostgreSQL 프로토콜이라 kind 는 .postgres + redshift 표시.
 public enum ConnectionType: String, CaseIterable, Identifiable, Sendable {
-    case mysql, postgres, redshift, mssql, redis
+    case mysql, postgres, redshift, mssql, redis, elasticsearch
 
     public var id: String { rawValue }
 
@@ -157,10 +160,17 @@ public enum ConnectionType: String, CaseIterable, Identifiable, Sendable {
         case .postgres, .redshift: return .postgres
         case .mssql: return .mssql
         case .redis: return .redis
+        case .elasticsearch: return .elasticsearch
         }
     }
 
-    public var title: String { self == .redshift ? "Redshift" : kind.title }
+    public var title: String {
+        switch self {
+        case .redshift: return "Redshift"
+        case .elasticsearch: return "Elasticsearch / OpenSearch"
+        default: return kind.title
+        }
+    }
 
     public var defaultPort: Int { self == .redshift ? 5439 : kind.defaultPort }
 }
@@ -175,6 +185,7 @@ extension ConnectionProfile {
             case .postgres: return .postgres
             case .mssql: return .mssql
             case .redis: return .redis
+            case .elasticsearch: return .elasticsearch
             }
         }
         set {

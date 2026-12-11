@@ -63,6 +63,8 @@ struct SidebarView: View {
 
                 if app.state == .connected, let ws = app.selectedRedis {
                     RedisSidebarSection(ws: ws)
+                } else if app.state == .connected, let es = app.selectedES {
+                    ESSidebarSection(es: es)
                 } else if app.state == .connected {
                     Section {
                         if app.schemaLoading {
@@ -282,6 +284,7 @@ extension DatabaseKind {
         case .postgres: return "cylinder.fill"
         case .mssql: return "server.rack"
         case .redis: return "square.stack.3d.up.fill"
+        case .elasticsearch: return "magnifyingglass.circle.fill"
         }
     }
 
@@ -292,6 +295,7 @@ extension DatabaseKind {
         case .postgres: return PostgresIcon.blue
         case .mssql: return MSSQLIcon.body
         case .redis: return Color(red: 0xFF / 255, green: 0x44 / 255, blue: 0x38 / 255)
+        case .elasticsearch: return Color(red: 0x00 / 255, green: 0xBF / 255, blue: 0xB3 / 255)
         }
     }
 }

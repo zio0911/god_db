@@ -183,7 +183,7 @@ public struct ColumnExtraParts: Equatable, Sendable {
     public init(_ extra: String, kind: DatabaseKind) {
         var s = extra
         switch kind {
-        case .mysql, .redis:
+        case .mysql, .redis, .elasticsearch:
             autoIncrement = s.range(of: "auto_increment", options: .caseInsensitive) != nil
             s = s.replacingOccurrences(of: "auto_increment", with: "", options: .caseInsensitive)
             if let r = s.range(of: "on update\\s+(\\S+(?:\\(\\d*\\))?)", options: [.regularExpression, .caseInsensitive]) {
@@ -202,7 +202,7 @@ public struct ColumnExtraParts: Equatable, Sendable {
 
     public func compose(kind: DatabaseKind) -> String {
         switch kind {
-        case .mysql, .redis:
+        case .mysql, .redis, .elasticsearch:
             var parts: [String] = []
             if !rest.isEmpty { parts.append(rest) }
             if autoIncrement { parts.append("auto_increment") }

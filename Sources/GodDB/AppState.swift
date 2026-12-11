@@ -187,6 +187,7 @@ final class AppState {
     let assistant = AssistantState()
     /// 연결된 Redis 접속의 화면 상태
     var redisWorkspaces: [UUID: RedisWorkspace] = [:]
+    var esWorkspaces: [UUID: ESWorkspace] = [:]
     /// 사이드바에서 고른 테이블 (⌘/⇧ 클릭으로 여러 개)
     var selectedTables: Set<String> = []
     /// ⇧ 클릭 범위 선택의 기준 테이블
@@ -488,7 +489,7 @@ final class AppState {
         for _ in 0..<600 where connectionState(id) == .connecting {
             try? await Task.sleep(for: .milliseconds(100))
         }
-        guard connectionState(id) == .connected, profile(id)?.kind != .redis else { return }
+        guard connectionState(id) == .connected, profile(id)?.kind.isSQL == true else { return }
         if tabs.first(where: { $0.id == selectedTabID })?.profileID == id {
             mode = .query
         } else if let tab = tabs.last(where: { $0.profileID == id }) {
@@ -517,6 +518,10 @@ final class AppState {
         log(.info, .connection, tr("%@ 연결 중… %@", "\(profile.name)", "\(target)"), detail: note + "\nuser: " + ClientInfo.identity)
         if profile.kind == .redis {
             await connectRedis(profile, password: password, route: target + " · " + note)
+            return
+        }
+        if profile.kind == .elasticsearch {
+            await connectES(profile, password: password, route: target + " · " + note)
             return
         }
         do {
@@ -574,6 +579,7 @@ final class AppState {
             return
         }
         if redisWorkspaces[id] != nil { await disconnectRedis(id, reason: reason, auditResult: auditResult) }
+        if esWorkspaces[id] != nil { await disconnectES(id, reason: reason, auditResult: auditResult) }
         if let session = connections[id]?.session {
             await session.close()
             log(reason == nil ? .info : .warning, .connection, reason ?? tr("%@ 연결 끊음", "\(session.profile.name)"),

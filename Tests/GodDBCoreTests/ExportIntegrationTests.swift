@@ -45,7 +45,7 @@ struct ExportIntegrationTests {
                 INSERT INTO tb_export_it SELECT TOP (\(n)) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), N'이름' + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS nvarchar(10))
                 FROM sys.all_objects a CROSS JOIN sys.all_objects b
                 """)
-        case .redis: return
+        case .redis, .elasticsearch: return
         }
     }
 

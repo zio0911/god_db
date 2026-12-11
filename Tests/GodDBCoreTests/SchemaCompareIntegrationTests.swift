@@ -44,7 +44,7 @@ struct CompareFixture {
         case .postgres, .mssql:
             let (p, pw) = MultiDB.profile(kind, database: kind == .mssql ? "master" : "shop")!
             return try await DBSession.connect(profile: p, password: pw)
-        case .redis:
+        case .redis, .elasticsearch:
             throw DBError.notConnected
         }
     }
@@ -189,7 +189,7 @@ enum CompareSQL {
     /// A · B 에 똑같이 만드는 테이블 두 개
     static func base(_ kind: DatabaseKind) -> [String] {
         switch kind {
-        case .mysql, .redis:
+        case .mysql, .redis, .elasticsearch:
             return [
                 """
                 CREATE TABLE cmp_member (id int NOT NULL AUTO_INCREMENT PRIMARY KEY, name varchar(50) NOT NULL,
@@ -243,7 +243,7 @@ enum CompareSQL {
     /// A 에만 있는 테이블
     static func onlyA(_ kind: DatabaseKind) -> [String] {
         switch kind {
-        case .mysql, .redis:
+        case .mysql, .redis, .elasticsearch:
             return ["CREATE TABLE cmp_only_a (id int NOT NULL AUTO_INCREMENT PRIMARY KEY, title varchar(30) NOT NULL DEFAULT 'x', KEY idx_only_title (title)) COMMENT='A 전용'"]
         case .postgres:
             return [
@@ -263,7 +263,7 @@ enum CompareSQL {
     /// 대상(B)을 기준과 다르게 바꾼다
     static func alterB(_ kind: DatabaseKind) -> [String] {
         switch kind {
-        case .mysql, .redis:
+        case .mysql, .redis, .elasticsearch:
             return [
                 "ALTER TABLE cmp_member ADD COLUMN extra_b int NULL",
                 "ALTER TABLE cmp_member DROP COLUMN memo",

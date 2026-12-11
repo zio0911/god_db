@@ -9,7 +9,7 @@ enum MultiDB {
 
     static func profile(_ kind: DatabaseKind, database: String) -> (ConnectionProfile, String)? {
         switch kind {
-        case .redis:
+        case .redis, .elasticsearch:
             return nil
         case .postgres:
             guard let port = env["GODDB_PG_PORT"].flatMap(Int.init) else { return nil }
@@ -42,7 +42,7 @@ enum MultiDB {
         let s = try await DBSession.connect(profile: p, password: pw)
         let sql: [String]
         switch kind {
-        case .redis:
+        case .redis, .elasticsearch:
             sql = []
         case .postgres:
             sql = [

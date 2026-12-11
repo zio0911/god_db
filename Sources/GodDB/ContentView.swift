@@ -23,6 +23,8 @@ struct ContentView: View {
                             case .query:
                                 if let ws = app.selectedRedis {
                                     RedisWorkspaceView(ws: ws)
+                                } else if let es = app.selectedES {
+                                    ESWorkspaceView(es: es)
                                 } else {
                                     QueryWorkspaceView()
                                 }
