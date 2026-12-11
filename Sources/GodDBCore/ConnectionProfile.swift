@@ -69,6 +69,8 @@ public struct ConnectionProfile: Codable, Identifiable, Hashable, Sendable {
     public var ssh: SSHConfig?
     /// true 면 비밀번호를 키체인에 저장, false 면 연결할 때마다 묻는다.
     public var savePassword: Bool
+    /// true 면 비밀번호가 없는 접속 — 빈 비밀번호로 바로 연결하고 비밀번호를 묻지 않는다.
+    public var noPassword: Bool = false
     /// Redis 접속 방식 (Redis 일 때만)
     public var redisMode: RedisMode = .standalone
     /// Sentinel 마스터 이름 (예: mymaster)
@@ -99,7 +101,8 @@ public struct ConnectionProfile: Codable, Identifiable, Hashable, Sendable {
         tlsVerify: Bool = true,
         readOnly: Bool = false,
         ssh: SSHConfig? = nil,
-        savePassword: Bool = true
+        savePassword: Bool = true,
+        noPassword: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -113,6 +116,7 @@ public struct ConnectionProfile: Codable, Identifiable, Hashable, Sendable {
         self.readOnly = readOnly
         self.ssh = ssh
         self.savePassword = savePassword
+        self.noPassword = noPassword
     }
 
     // 예전 버전 profiles.json (savePassword 없음) 도 읽을 수 있게 직접 디코딩
@@ -129,6 +133,7 @@ public struct ConnectionProfile: Codable, Identifiable, Hashable, Sendable {
         readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
         ssh = try c.decodeIfPresent(SSHConfig.self, forKey: .ssh)
         savePassword = try c.decodeIfPresent(Bool.self, forKey: .savePassword) ?? true
+        noPassword = try c.decodeIfPresent(Bool.self, forKey: .noPassword) ?? false
         redisMode = try c.decodeIfPresent(RedisMode.self, forKey: .redisMode) ?? .standalone
         sentinelMaster = try c.decodeIfPresent(String.self, forKey: .sentinelMaster) ?? ""
         group = try c.decodeIfPresent(String.self, forKey: .group) ?? ""

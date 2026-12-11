@@ -346,7 +346,11 @@ final class AppState {
             auditPinChange(profileName: profile.name, old: nil, new: profile.tlsPinSHA256)
             profiles.append(profile)
         }
-        if profile.savePassword {
+        if profile.noPassword {
+            // 비밀번호 없는 접속: 저장된 비밀번호가 있으면 지우고 메모리에도 두지 않는다
+            Keychain.deletePassword(for: profile.id)
+            sessionPasswords[profile.id] = nil
+        } else if profile.savePassword {
             if let password {
                 if Keychain.setPassword(password, for: profile.id) {
                     // 키체인에 있으면 메모리에 따로 두지 않는다 (필요할 때마다 키체인에서 읽음)
@@ -362,7 +366,7 @@ final class AppState {
         }
         persist()
         editingProfile = nil
-        log(.info, .app, tr("%@ 접속 정보 저장", "\(profile.name)") + (profile.savePassword ? tr(" (비밀번호 키체인 저장)") : tr(" (비밀번호 저장 안 함)")),
+        log(.info, .app, tr("%@ 접속 정보 저장", "\(profile.name)") + (profile.noPassword ? tr(" (비밀번호 없음)") : profile.savePassword ? tr(" (비밀번호 키체인 저장)") : tr(" (비밀번호 저장 안 함)")),
             audit: AuditRecord(.settings, target: profile.name, result: "접속 정보 저장"))
         // 열려 있던 접속이면 바뀐 설정으로 다시 연결
         if connectionState(profile.id) == .connected {
@@ -417,6 +421,7 @@ final class AppState {
     /// 키체인 또는 이번 실행 중 입력한 비밀번호.
     /// 키체인에 저장한 비밀번호는 메모리에 남겨 두지 않고 쓸 때마다 키체인에서 읽는다 (메모리 덤프에 덜 남게).
     func password(for profile: ConnectionProfile) -> String? {
+        if profile.noPassword { return "" }   // 비밀번호 없는 접속: 빈 비밀번호로 바로 연결, 묻지 않음
         if let pw = sessionPasswords[profile.id] { return pw }
         if let pw = AppPaths.uiTestPassword { return pw }   // 화면 자동 테스트: 로컬 Docker 테스트 DB
         return profile.savePassword ? Keychain.password(for: profile.id) : nil
@@ -425,6 +430,7 @@ final class AppState {
     /// 키체인에 저장한 비밀번호면 세션이 들고 있지 않고 필요할 때 키체인에서 읽게 한다.
     /// 이번 실행 중에만 기억하는 비밀번호(키체인에 없음)는 nil — 그때는 세션이 들고 있어야 다시 연결할 수 있다.
     func keychainPasswordProvider(_ profile: ConnectionProfile) -> (@Sendable () -> String?)? {
+        if profile.noPassword { return { "" } }   // 비밀번호 없는 접속: 다시 연결도 빈 비밀번호로
         guard profile.savePassword, sessionPasswords[profile.id] == nil, AppPaths.uiTestPassword == nil else { return nil }
         let id = profile.id
         return { Keychain.password(for: id) }

@@ -4,6 +4,7 @@ import Foundation
 
 extension L10nEnglish {
     static let base: [String: String] = [
+        " (비밀번호 없음)": " (no password)",
         " (비밀번호 저장 안 함)": " (password not saved)",
         " (비밀번호 키체인 저장)": " (password saved in Keychain)",
         " (예상 %@행)": " (est. %@ rows)",
@@ -400,6 +401,7 @@ extension L10nEnglish {
         "비교": "Compare",
         "비교할 DB 이름을 입력하거나 접속의 기본 DB를 설정해 주세요.": "Enter a database to compare, or set a default DB on the connection.",
         "비밀번호": "Password",
+        "비밀번호 없음 (빈 비밀번호로 연결, 안 물어봄)": "No password (connect with an empty password, never ask)",
         "비밀번호 저장 (macOS 키체인)": "Save password (macOS Keychain)",
         "비밀번호가 틀렸어요. 다시 입력해 주세요.": "Wrong password. Enter it again.",
         "비우면 postgres": "blank = postgres",
