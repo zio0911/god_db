@@ -48,6 +48,14 @@ extension AppState {
             }
             let minutes = Int(limit / 60)
             let span = minutes > 0 ? tr("%@분", "\(minutes)") : tr("%@초", "\(Int(limit))")
+            // 편집창에 저장하지 않은 변경(결과 편집)이 있으면 DB 트랜잭션이 아니어도 끊지 않는다.
+            if tabs.contains(where: { $0.profileID == id && !$0.edits.isEmpty }) {
+                guard !idleWarned.contains(id) else { continue }
+                idleWarned.insert(id)
+                log(.warning, .connection, tr("운영 접속 %@ 에 저장하지 않은 편집이 있어 자동으로 끊지 않았어요", profile.name))
+                NSApp.requestUserAttention(.informationalRequest)
+                continue
+            }
             if let session = connections[id]?.session, await session.inTransaction {
                 guard !idleWarned.contains(id) else { continue }
                 idleWarned.insert(id)
