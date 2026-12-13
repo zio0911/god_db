@@ -196,8 +196,13 @@ extension DataModel {
         let n = tables.count + 1
         let pos = point ?? CGPoint(x: 40 + Double((n - 1) % 4) * 300, y: 40 + Double((n - 1) / 4) * 260)
                 var t = ModelTable(logicalName: logicalName.isEmpty ? tr("테이블%@", "\(n)") : logicalName, x: pos.x, y: pos.y)
-        t.columns = [ModelColumn(logicalName: tr("ID"), physicalName: "", dataType: "bigint", primaryKey: true, notNull: true,
-                                 autoIncrement: true)]
+        if kind == .elasticsearch {
+            // ES 인덱스: 기본 키/자동증가 개념이 없으니 keyword 필드 하나로 시작
+            t.columns = [ModelColumn(logicalName: tr("이름"), physicalName: "name", dataType: "keyword")]
+        } else {
+            t.columns = [ModelColumn(logicalName: tr("ID"), physicalName: "", dataType: "bigint", primaryKey: true, notNull: true,
+                                     autoIncrement: true)]
+        }
         tables.append(t)
         touch()
         return t.id
@@ -326,39 +331,53 @@ extension DataModel {
         func valid(_ s: String) -> Bool {
             ident.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
         }
+        // ES(인덱스·필드)는 기본 키·FK 개념이 없고 이름 규칙도 달라, PK·식별자 경고를 내지 않는다.
+        let isES = kind == .elasticsearch
         for t in tables {
             let name = t.physicalName.trimmingCharacters(in: .whitespaces)
             if name.isEmpty {
-                out.append(.init(level: .error, message: tr("%@ 테이블에 물리명이 없어요.", t.displayName), table: t.id))
+                out.append(.init(level: .error,
+                                 message: isES ? tr("%@ 인덱스에 이름이 없어요.", t.displayName)
+                                               : tr("%@ 테이블에 물리명이 없어요.", t.displayName), table: t.id))
             } else {
                 if !tableNames.insert(name.lowercased()).inserted {
-                    out.append(.init(level: .error, message: tr("테이블 물리명 %@ 이(가) 중복돼요.", name), table: t.id))
+                    out.append(.init(level: .error,
+                                     message: isES ? tr("인덱스 이름 %@ 이(가) 중복돼요.", name)
+                                                   : tr("테이블 물리명 %@ 이(가) 중복돼요.", name), table: t.id))
                 }
-                if !valid(name) {
+                if !isES, !valid(name) {
                     out.append(.init(level: .warning, message: tr("%@ 테이블 물리명에 영문·숫자·_ 외 글자가 있어요.", name), table: t.id))
                 }
             }
             if t.columns.isEmpty {
-                out.append(.init(level: .error, message: tr("%@ 테이블에 컬럼이 없어요.", t.displayName), table: t.id))
+                out.append(.init(level: .error,
+                                 message: isES ? tr("%@ 인덱스에 필드가 없어요.", t.displayName)
+                                               : tr("%@ 테이블에 컬럼이 없어요.", t.displayName), table: t.id))
             }
-            if t.primaryKey.isEmpty, !t.columns.isEmpty {
+            if !isES, t.primaryKey.isEmpty, !t.columns.isEmpty {
                 out.append(.init(level: .warning, message: tr("%@ 테이블에 기본 키가 없어요.", t.displayName), table: t.id))
             }
             var colNames = Set<String>()
             for c in t.columns {
                 let cn = c.physicalName.trimmingCharacters(in: .whitespaces)
                 if cn.isEmpty {
-                    out.append(.init(level: .error, message: tr("%@.%@ 컬럼에 물리명이 없어요.", t.displayName, c.displayName), table: t.id))
+                    out.append(.init(level: .error,
+                                     message: isES ? tr("%@.%@ 필드에 이름이 없어요.", t.displayName, c.displayName)
+                                                   : tr("%@.%@ 컬럼에 물리명이 없어요.", t.displayName, c.displayName), table: t.id))
                     continue
                 }
                 if !colNames.insert(cn.lowercased()).inserted {
-                    out.append(.init(level: .error, message: tr("%@ 테이블의 컬럼 %@ 이(가) 중복돼요.", t.displayName, cn), table: t.id))
+                    out.append(.init(level: .error,
+                                     message: isES ? tr("%@ 인덱스의 필드 %@ 이(가) 중복돼요.", t.displayName, cn)
+                                                   : tr("%@ 테이블의 컬럼 %@ 이(가) 중복돼요.", t.displayName, cn), table: t.id))
                 }
-                if !valid(cn) {
+                if !isES, !valid(cn) {
                     out.append(.init(level: .warning, message: tr("%@.%@ 물리명에 영문·숫자·_ 외 글자가 있어요.", t.displayName, cn), table: t.id))
                 }
                 if c.dataType.trimmingCharacters(in: .whitespaces).isEmpty {
-                    out.append(.init(level: .error, message: tr("%@.%@ 컬럼의 타입이 비어 있어요.", t.displayName, cn), table: t.id))
+                    out.append(.init(level: .error,
+                                     message: isES ? tr("%@.%@ 필드의 타입이 비어 있어요.", t.displayName, cn)
+                                                   : tr("%@.%@ 컬럼의 타입이 비어 있어요.", t.displayName, cn), table: t.id))
                 }
             }
         }
@@ -586,7 +605,11 @@ extension DataModel {
     /// 타입 칸 메뉴에 보일 자주 쓰는 타입
     public static func commonTypes(_ kind: DatabaseKind) -> [String] {
         switch kind {
-        case .mysql, .redis, .elasticsearch:
+        case .elasticsearch:
+            // ES 매핑 필드 타입 (SQL 타입이 아니라 ES 고유 타입)
+            return ["keyword", "text", "long", "integer", "short", "byte", "double", "float",
+                    "boolean", "date", "object", "nested", "geo_point", "ip", "binary"]
+        case .mysql, .redis:
             return ["bigint", "int", "smallint", "tinyint(1)", "decimal(12,2)", "varchar(50)", "varchar(100)", "varchar(255)",
                     "char(1)", "text", "longtext", "json", "date", "datetime", "datetime(3)", "timestamp"]
         case .postgres:

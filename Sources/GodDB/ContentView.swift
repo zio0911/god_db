@@ -29,7 +29,7 @@ struct ContentView: View {
                                     QueryWorkspaceView()
                                 }
                             case .compare: CompareView()
-                            case .modeling: ModelingView()
+                            case .modeling: ModelingView()   // ES 도 설계-우선 모델링 (모델 kind 로 분기)
                             }
                         }
                         // 본문이 남은 폭에 맞춰 줄어들어야 AI 패널이 밀리지 않고 너비 조절도 된다

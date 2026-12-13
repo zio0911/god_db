@@ -1,0 +1,94 @@
+import Testing
+@testable import GodDBCore
+
+@Suite("ES 모델 → 매핑 추출 / 리버스 임포트")
+struct ESModelGenTests {
+
+    private func esModel() -> DataModel {
+        var m = DataModel(name: "shop", kind: .elasticsearch)
+        var orders = ModelTable(logicalName: "주문", physicalName: "orders")
+        orders.columns = [
+            ModelColumn(logicalName: "주문번호", physicalName: "order_no", dataType: "keyword"),
+            ModelColumn(logicalName: "금액", physicalName: "amount", dataType: "long"),
+        ]
+        m.tables = [orders]
+        return m
+    }
+
+    @Test("인덱스 이름은 물리명 우선, 없으면 논리명")
+    func indexName() {
+        #expect(ESModelGen.indexName(ModelTable(logicalName: "주문", physicalName: "orders")) == "orders")
+        #expect(ESModelGen.indexName(ModelTable(logicalName: "members", physicalName: "")) == "members")
+        #expect(ESModelGen.indexName(ModelTable(logicalName: "  ", physicalName: "  ")) == "")
+    }
+
+    @Test("테이블 하나 → PUT 요청 + 필드 매핑")
+    func singleRequest() {
+        let t = esModel().tables[0]
+        let req = ESModelGen.request(for: t)
+        #expect(req != nil)
+        let r = req!
+        #expect(r.hasPrefix("PUT /orders\n"))
+        #expect(r.contains("\"order_no\""))
+        #expect(r.contains("\"keyword\""))
+        #expect(r.contains("\"amount\""))
+        #expect(r.contains("\"long\""))
+    }
+
+    @Test("이름 없는 인덱스는 건너뛴다")
+    func skipsEmptyIndex() {
+        #expect(ESModelGen.request(for: ModelTable(logicalName: "", physicalName: "")) == nil)
+    }
+
+    @Test("필드 이름은 물리명 우선, 빈 이름 필드는 제외")
+    func fieldNameFallback() {
+        var t = ModelTable(logicalName: "idx", physicalName: "idx")
+        t.columns = [
+            ModelColumn(logicalName: "제목", physicalName: "", dataType: "text"),  // 물리명 없음 → 논리명 사용
+            ModelColumn(logicalName: "", physicalName: "", dataType: "keyword"),   // 둘 다 없음 → 제외
+        ]
+        let r = ESModelGen.request(for: t)!
+        #expect(r.contains("\"제목\""))
+        // 빈 이름 필드는 들어가지 않는다 (필드 1개만)
+        #expect(r.components(separatedBy: "\"type\"").count - 1 == 1)
+    }
+
+    @Test("여러 인덱스는 빈 줄로 구분")
+    func multipleRequests() {
+        var m = esModel()
+        m.tables.append(ModelTable(logicalName: "회원", physicalName: "members",
+                                   columns: [ModelColumn(logicalName: "이름", physicalName: "name", dataType: "keyword")]))
+        let text = ESModelGen.mappingRequests(m)
+        #expect(text.contains("PUT /orders"))
+        #expect(text.contains("PUT /members"))
+        #expect(text.contains("\n\n"))
+    }
+
+    @Test("리버스 임포트: ES 필드 → 설계 모델")
+    func importFromES() {
+        let fields = [
+            ESField(path: "name", type: "keyword"),
+            ESField(path: "profile.city", type: "text"),
+        ]
+        let model = ESModelGen.model(name: "불러온 모델", fromES: [(name: "users", fields: fields)])
+        #expect(model.kind == .elasticsearch)
+        #expect(model.tables.count == 1)
+        let t = model.tables[0]
+        #expect(t.physicalName == "users")
+        #expect(t.columns.count == 2)
+        #expect(t.columns[0].physicalName == "name")
+        #expect(t.columns[0].dataType == "keyword")
+        #expect(t.columns[1].physicalName == "profile.city")
+        #expect(t.columns[1].logicalName == "city")
+    }
+
+    @Test("ES 자주 쓰는 타입은 ES 전용 (SQL 타입 아님)")
+    func esCommonTypes() {
+        let types = DataModel.commonTypes(.elasticsearch)
+        #expect(types.contains("keyword"))
+        #expect(types.contains("text"))
+        #expect(types.contains("nested"))
+        #expect(!types.contains("varchar(100)"))
+        #expect(!types.contains("bigint"))
+    }
+}

@@ -18,6 +18,8 @@ struct ModelTableEditor: View {
     private var tableIndex: Int { model.tableIndex(tableID) ?? -1 }
 
     private var table: ModelTable { model.tables[tableIndex] }
+    /// ES 모델: 테이블→인덱스, 컬럼→필드 로 부르고 SQL 전용 탭(인덱스·관계)은 숨긴다
+    private var isES: Bool { model.kind == .elasticsearch }
 
     var body: some View {
         // 테이블이 지워진 뒤 한 번 더 그려지는 경우 아무것도 그리지 않는다
@@ -36,11 +38,13 @@ struct ModelTableEditor: View {
                 TextField(tr("물리명"), text: $model.tables[tableIndex].physicalName)
                     .textFieldStyle(.roundedBorder).frame(width: 180)
                     .font(.system(.body, design: .monospaced))
-                    .help(tr("물리명 (실제 테이블 이름, 예: tb_member)"))
+                    .help(isES ? tr("인덱스 이름 (실제 ES 인덱스, 예: members)") : tr("물리명 (실제 테이블 이름, 예: tb_member)"))
                 Picker("", selection: $tab) {
-                    Text(tr("컬럼 %@", "\(table.columns.count)")).tag(0)
-                    Text(tr("인덱스 %@", "\(table.indexes.count)")).tag(1)
-                    Text(tr("관계 %@", "\(model.relations.filter { $0.child == table.id || $0.parent == table.id }.count)")).tag(2)
+                    Text(isES ? tr("필드 %@", "\(table.columns.count)") : tr("컬럼 %@", "\(table.columns.count)")).tag(0)
+                    if !isES {
+                        Text(tr("인덱스 %@", "\(table.indexes.count)")).tag(1)
+                        Text(tr("관계 %@", "\(model.relations.filter { $0.child == table.id || $0.parent == table.id }.count)")).tag(2)
+                    }
                     Text(tr("설명")).tag(3)
                 }
                 .pickerStyle(.segmented)
@@ -57,7 +61,7 @@ struct ModelTableEditor: View {
                 .help(tr("카드 색"))
                 Button(role: .destructive, action: onDelete) { Image(systemName: "trash") }
                     .buttonStyle(.hover)
-                    .help(tr("테이블 삭제"))
+                    .help(isES ? tr("인덱스 삭제") : tr("테이블 삭제"))
                 Button { selection = nil } label: { Image(systemName: "xmark") }
                     .buttonStyle(.hover)
                     .help(tr("닫기"))
@@ -71,7 +75,8 @@ struct ModelTableEditor: View {
             case 2: relationList
             default:
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(tr("테이블 설명 (DB 코멘트에 논리명 다음 줄로 들어가요)")).font(.caption).foregroundStyle(.secondary)
+                    Text(isES ? tr("인덱스 설명 (모델 메모로만 남고 매핑에는 안 들어가요)")
+                              : tr("테이블 설명 (DB 코멘트에 논리명 다음 줄로 들어가요)")).font(.caption).foregroundStyle(.secondary)
                     TextEditor(text: $model.tables[tableIndex].comment)
                         .font(.body)
                         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.15)))
@@ -98,8 +103,10 @@ struct ModelTableEditor: View {
                 Text(tr("기본값")).frame(width: 110, alignment: .leading)
                 Text(tr("설명")).frame(maxWidth: .infinity, alignment: .leading)
                 Button {
-                    model.tables[tableIndex].columns.append(ModelColumn(logicalName: tr("새 컬럼")))
-                } label: { Label(tr("컬럼 추가"), systemImage: "plus") }
+                    model.tables[tableIndex].columns.append(
+                        ModelColumn(logicalName: isES ? tr("새 필드") : tr("새 컬럼"),
+                                    dataType: isES ? "keyword" : "varchar(100)"))
+                } label: { Label(isES ? tr("필드 추가") : tr("컬럼 추가"), systemImage: "plus") }
                     .buttonStyle(.hover)
             }
             .font(.caption).foregroundStyle(.secondary)
@@ -412,6 +419,62 @@ struct ModelSQLSheet: View {
         panel.allowedContentTypes = [.init(filenameExtension: "sql") ?? .plainText]
         panel.nameFieldStringValue = "\(model.name).sql"
         if panel.runModal() == .OK, let url = panel.url { SaveFile.write(Data(sql.utf8), to: url) }
+    }
+}
+
+// MARK: - 매핑 추출 (ES 모델 → PUT 인덱스)
+
+/// ES 설계 모델을 PUT 인덱스 매핑 요청으로 뽑아 콘솔로 열거나 복사한다 (SQL 추출의 ES 판).
+struct ESMappingExtractSheet: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let model: DataModel
+
+    private var text: String { ESModelGen.mappingRequests(model) }
+    private var indexCount: Int { model.tables.filter { !ESModelGen.indexName($0).isEmpty }.count }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(tr("매핑 추출 · %@", model.name), systemImage: "doc.text").font(.headline)
+                Spacer()
+                Text(tr("인덱스 %@개", "\(indexCount)")).foregroundStyle(.secondary).font(.callout)
+            }
+            Text(tr("인덱스 이름·필드 이름은 물리명(영문)으로 써야 ES 에서 만들어져요."))
+                .font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                Text(text.isEmpty ? tr("아직 인덱스가 없어요. 테이블(인덱스)을 추가하세요.") : text)
+                    .font(.system(.callout, design: .monospaced))
+                    .textSelection(.enabled)
+                    .foregroundStyle(text.isEmpty ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+            }
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            HStack {
+                Text(tr("콘솔은 한 번에 요청 하나만 보내요. 여러 인덱스는 위에서부터 하나씩 보내세요."))
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(tr("닫기")) { dismiss() }.keyboardShortcut(.cancelAction)
+                if !text.isEmpty {
+                    CopyButton(title: tr("복사")) { text }
+                    Button(tr("콘솔로 열기")) {
+                        if let es = app.selectedES {
+                            es.consoleText = text
+                            es.consoleReloadToken += 1
+                            app.mode = .query
+                        }
+                        dismiss()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(app.selectedES == nil)
+                    .help(app.selectedES == nil ? tr("먼저 ES 접속을 연결하세요.")
+                                                : tr("연결된 ES 콘솔에 넣어요. 보내기는 직접 하세요."))
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 760, height: 560)
     }
 }
 

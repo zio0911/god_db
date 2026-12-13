@@ -64,6 +64,8 @@ struct ModelListView: View {
                     Button(tr("새 모델")) { modeling.create(kind: app.selectedProfile?.kind ?? .mysql) }
                     Button(tr("현재 DB 에서 리버스 엔지니어링…")) { app.showReverseEngineer = true }
                         .disabled(!app.canReverseEngineer)
+                    Button(tr("현재 ES 접속에서 가져오기…")) { Task { await importFromES() } }
+                        .disabled(app.selectedES == nil)
                     Divider()
                     Button(tr("모델 파일 열기…")) { modeling.importFile() }
                 } label: { Image(systemName: "plus") }
@@ -91,7 +93,11 @@ struct ModelListView: View {
                         }
                         HStack(spacing: 4) {
                             KindBadge(kind: m.kind)
-                            Text(tr("테이블 %@ · 관계 %@", "\(m.tables.count)", "\(m.relations.count)"))
+                            if m.kind == .elasticsearch {
+                                Text(tr("인덱스 %@", "\(m.tables.count)"))
+                            } else {
+                                Text(tr("테이블 %@ · 관계 %@", "\(m.tables.count)", "\(m.relations.count)"))
+                            }
                             Spacer(minLength: 0)
                             Text(m.updated.formatted(.relative(presentation: .named)))
                         }
@@ -130,6 +136,16 @@ struct ModelListView: View {
             Text(tr("%@ 모델 파일을 지워요. 되돌릴 수 없어요. (필요하면 먼저 파일로 내보내 두세요)", deleting?.name ?? ""))
         }
     }
+
+    /// 현재 ES 접속의 인덱스 매핑을 역설계해 설계 모델로 가져온다 (리버스 임포트).
+    private func importFromES() async {
+        guard let es = app.selectedES else { return }
+        await es.loadAllModelFields(force: true)
+        let indices = es.visibleIndices.map { (name: $0.name, fields: es.modelFields[$0.name] ?? []) }
+        let model = ESModelGen.model(name: tr("%@ 가져오기", es.name), fromES: indices)
+        app.modeling.add(model)
+        app.mode = .modeling
+    }
 }
 
 // MARK: - 편집기
@@ -161,6 +177,9 @@ struct ModelEditorView: View {
 
     private var nameMode: DiagramNameMode { DiagramNameMode(rawValue: nameModeRaw) ?? .logical }
     private var modeling: ModelingState { app.modeling }
+    /// ES 모델: 관계(FK)·대상DB·SQL 대신 매핑 추출로 분기
+    private var isES: Bool { model.kind == .elasticsearch }
+    @State private var showMapping = false
 
     var body: some View {
         let issues = model.issues()
@@ -226,6 +245,7 @@ struct ModelEditorView: View {
         .onChange(of: tool) { pendingParent = nil }
         .sheet(isPresented: $showSQL) { ModelSQLSheet(model: model) }
         .sheet(isPresented: $showCompare) { ModelCompareSheet(model: model) }
+        .sheet(isPresented: $showMapping) { ESMappingExtractSheet(model: model) }
         .alert(tr("삭제할까요?"), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
             Button(tr("삭제"), role: .destructive) { if let s = confirmDelete { delete(s) }; confirmDelete = nil }
             Button(tr("취소"), role: .cancel) { confirmDelete = nil }
@@ -257,20 +277,25 @@ struct ModelEditorView: View {
                 .frame(minWidth: 90, maxWidth: 180)
                 .help(tr("모델 이름"))
             Picker("", selection: $model.kind) {
-                ForEach([DatabaseKind.mysql, .postgres, .mssql], id: \.self) { Text($0.title).tag($0) }
+                ForEach([DatabaseKind.mysql, .postgres, .mssql, .elasticsearch], id: \.self) { Text($0.title).tag($0) }
             }
             .labelsHidden()
             .fixedSize()
-            .help(tr("대상 DB — SQL 추출 문법과 자주 쓰는 타입 목록에 써요"))
+            .help(tr("대상 DB — ES 를 고르면 인덱스·매핑 모델링으로 바뀌고, 관계·SQL 추출은 꺼져요"))
             Divider().frame(height: 16)
             toolButton(.select, "cursorarrow", tr("선택 / 이동 — 테이블·관계를 눌러 고르고, 카드를 끌어 옮겨요"))
-            toolButton(.addTable, "tablecells.badge.ellipsis", tr("테이블 추가 — 이 도구를 고른 뒤 다이어그램 빈 곳을 누르면 새 테이블이 생겨요"))
-            toolButton(.relation(.oneToMany, identifying: false), "arrow.triangle.branch",
-                       tr("1:N 비식별 관계 — 부모 테이블, 자식 테이블 순서로 누르면 FK 컬럼이 자식에 생겨요"), label: "1:N")
-            toolButton(.relation(.oneToMany, identifying: true), "arrow.triangle.branch",
-                       tr("1:N 식별 관계 — 부모 키가 자식의 기본 키에 포함돼요 (부모 → 자식 순서로 누르기)"), label: "1:N ●")
-            toolButton(.relation(.oneToOne, identifying: false), "arrow.left.and.right",
-                       tr("1:1 관계 — 부모 → 자식 순서로 누르면 유니크 FK 컬럼이 자식에 생겨요"), label: "1:1")
+            toolButton(.addTable, "tablecells.badge.ellipsis",
+                       isES ? tr("인덱스 추가 — 이 도구를 고른 뒤 빈 곳을 누르면 새 인덱스가 생겨요")
+                            : tr("테이블 추가 — 이 도구를 고른 뒤 다이어그램 빈 곳을 누르면 새 테이블이 생겨요"))
+            if !isES {
+                // ES 는 인덱스 간 관계(FK)가 없어 관계 도구를 숨긴다
+                toolButton(.relation(.oneToMany, identifying: false), "arrow.triangle.branch",
+                           tr("1:N 비식별 관계 — 부모 테이블, 자식 테이블 순서로 누르면 FK 컬럼이 자식에 생겨요"), label: "1:N")
+                toolButton(.relation(.oneToMany, identifying: true), "arrow.triangle.branch",
+                           tr("1:N 식별 관계 — 부모 키가 자식의 기본 키에 포함돼요 (부모 → 자식 순서로 누르기)"), label: "1:N ●")
+                toolButton(.relation(.oneToOne, identifying: false), "arrow.left.and.right",
+                           tr("1:1 관계 — 부모 → 자식 순서로 누르면 유니크 FK 컬럼이 자식에 생겨요"), label: "1:1")
+            }
             Divider().frame(height: 16)
             Button { modeling.undoLast(model.id) } label: { Image(systemName: "arrow.uturn.backward") }
                 .disabled(!modeling.canUndo(model.id))
@@ -301,12 +326,18 @@ struct ModelEditorView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             .help(tr("내보내기 — 모델링 파일(.goddbmodel), 테이블 명세서(엑셀), 다이어그램 PNG 로 저장해요"))
-            Button { showCompare = true } label: { Label(tr("DB와 비교"), systemImage: "arrow.left.arrow.right").fixedSize() }
-                .help(tr("연결된 DB 와 비교해서 모델에 맞추는 ALTER SQL 을 만들어요 (Synchronize)"))
-                .disabled(app.state != .connected || app.selectedProfile?.kind.isSQL != true)
-            Button { showSQL = true } label: { Label(tr("SQL 추출"), systemImage: "doc.text").fixedSize() }
-                .buttonStyle(.borderedProminent)
-                .help(tr("SQL 추출 — 모델을 CREATE TABLE · FK SQL 로 뽑아 복사하거나 저장해요"))
+            if isES {
+                Button { showMapping = true } label: { Label(tr("매핑 추출"), systemImage: "doc.text").fixedSize() }
+                    .buttonStyle(.borderedProminent)
+                    .help(tr("매핑 추출 — 모델을 PUT 인덱스 매핑으로 뽑아 ES 콘솔로 열거나 복사해요"))
+            } else {
+                Button { showCompare = true } label: { Label(tr("DB와 비교"), systemImage: "arrow.left.arrow.right").fixedSize() }
+                    .help(tr("연결된 DB 와 비교해서 모델에 맞추는 ALTER SQL 을 만들어요 (Synchronize)"))
+                    .disabled(app.state != .connected || app.selectedProfile?.kind.isSQL != true)
+                Button { showSQL = true } label: { Label(tr("SQL 추출"), systemImage: "doc.text").fixedSize() }
+                    .buttonStyle(.borderedProminent)
+                    .help(tr("SQL 추출 — 모델을 CREATE TABLE · FK SQL 로 뽑아 복사하거나 저장해요"))
+            }
         }
         .buttonStyle(.hover)
         .padding(.horizontal, 12)
