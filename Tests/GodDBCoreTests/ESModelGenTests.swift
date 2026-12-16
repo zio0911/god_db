@@ -82,6 +82,28 @@ struct ESModelGenTests {
         #expect(t.columns[1].logicalName == "city")
     }
 
+    @Test("즉시 필드 추가 요청 (PUT /_mapping)")
+    func addFieldsRequest() {
+        let r = ESModelGen.addFieldsRequest(index: "members", fields: [("age", "long"), ("  ", "x"), ("city", "text")])
+        #expect(r.hasPrefix("PUT /members/_mapping\n"))
+        #expect(r.contains("\"properties\""))
+        #expect(r.contains("\"age\""))
+        #expect(r.contains("\"long\""))
+        #expect(r.contains("\"city\""))
+        // 빈 이름 필드는 제외
+        #expect(!r.contains("\"  \""))
+    }
+
+    @Test("reindex 계획: 새 인덱스 + _reindex")
+    func reindexRequests() {
+        let r = ESModelGen.reindexRequests(index: "orders", fields: [("order_no", "keyword")])
+        #expect(r.contains("PUT /orders_v2"))
+        #expect(r.contains("POST /_reindex"))
+        #expect(r.contains("\"source\""))
+        #expect(r.contains("\"orders\""))
+        #expect(r.contains("\"order_no\""))
+    }
+
     @Test("ES 자주 쓰는 타입은 ES 전용 (SQL 타입 아님)")
     func esCommonTypes() {
         let types = DataModel.commonTypes(.elasticsearch)

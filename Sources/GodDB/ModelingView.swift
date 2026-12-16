@@ -180,6 +180,7 @@ struct ModelEditorView: View {
     /// ES 모델: 관계(FK)·대상DB·SQL 대신 매핑 추출로 분기
     private var isES: Bool { model.kind == .elasticsearch }
     @State private var showMapping = false
+    @State private var showSync = false
 
     var body: some View {
         let issues = model.issues()
@@ -246,6 +247,7 @@ struct ModelEditorView: View {
         .sheet(isPresented: $showSQL) { ModelSQLSheet(model: model) }
         .sheet(isPresented: $showCompare) { ModelCompareSheet(model: model) }
         .sheet(isPresented: $showMapping) { ESMappingExtractSheet(model: model) }
+        .sheet(isPresented: $showSync) { ESMappingSyncSheet(model: model) }
         .alert(tr("삭제할까요?"), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
             Button(tr("삭제"), role: .destructive) { if let s = confirmDelete { delete(s) }; confirmDelete = nil }
             Button(tr("취소"), role: .cancel) { confirmDelete = nil }
@@ -327,6 +329,9 @@ struct ModelEditorView: View {
             .fixedSize()
             .help(tr("내보내기 — 모델링 파일(.goddbmodel), 테이블 명세서(엑셀), 다이어그램 PNG 로 저장해요"))
             if isES {
+                Button { showSync = true } label: { Label(tr("비교 · 적용"), systemImage: "arrow.left.arrow.right").fixedSize() }
+                    .help(tr("라이브 인덱스와 비교해 즉시 추가 / reindex 필요를 진단해요"))
+                    .disabled(app.selectedES == nil)
                 Button { showMapping = true } label: { Label(tr("매핑 추출"), systemImage: "doc.text").fixedSize() }
                     .buttonStyle(.borderedProminent)
                     .help(tr("매핑 추출 — 모델을 PUT 인덱스 매핑으로 뽑아 ES 콘솔로 열거나 복사해요"))

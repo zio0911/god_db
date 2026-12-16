@@ -478,6 +478,126 @@ struct ESMappingExtractSheet: View {
     }
 }
 
+// MARK: - 비교 · 적용 (ES 모델 ↔ 라이브 인덱스 진단)
+
+/// 설계 모델을 라이브 인덱스 매핑과 비교해 "즉시 추가" 와 "reindex 필요" 를 진단하고 콘솔로 넘긴다.
+struct ESMappingSyncSheet: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let model: DataModel
+    @State private var loaded = false
+
+    private var es: ESWorkspace? { app.selectedES }
+
+    private func isLive(_ t: ModelTable) -> Bool {
+        guard let es else { return false }
+        let n = ESModelGen.indexName(t)
+        return es.visibleIndices.contains { $0.name == n }
+    }
+
+    private func plan(for t: ModelTable) -> ESMappingDiff.Plan? {
+        guard let es else { return nil }
+        let live = es.modelFields[ESModelGen.indexName(t)] ?? []
+        return ESMappingDiff.plan(model: ESMappingDiff.modelFields(t), live: live)
+    }
+
+    private func modelPairs(_ t: ModelTable) -> [(name: String, type: String)] {
+        ESMappingDiff.modelFields(t).map { ($0.path, $0.type) }
+    }
+
+    private func openConsole(_ text: String) {
+        es?.consoleText = text
+        es?.consoleReloadToken += 1
+        app.mode = .query
+        dismiss()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(tr("비교 · 적용 · %@", model.name), systemImage: "arrow.left.arrow.right").font(.headline)
+            if es == nil {
+                Text(tr("먼저 ES 접속을 연결하세요.")).foregroundStyle(.secondary)
+            } else if !loaded {
+                HStack { ProgressView().controlSize(.small); Text(tr("라이브 매핑 불러오는 중…")) }
+                    .foregroundStyle(.secondary)
+            } else if model.tables.isEmpty {
+                Text(tr("모델에 인덱스가 없어요.")).foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(model.tables) { t in row(t) }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack {
+                Text(tr("적용(보내기)은 콘솔에서 직접 하세요. 원본 인덱스는 보존돼요."))
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(tr("닫기")) { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 720, height: 540)
+        .task { await load() }
+    }
+
+    private func load() async {
+        await es?.loadAllModelFields(force: true)
+        loaded = true
+    }
+
+    @ViewBuilder
+    private func row(_ t: ModelTable) -> some View {
+        let index = ESModelGen.indexName(t)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "tablecells").foregroundStyle(Color.accentColor)
+                Text(index.isEmpty ? tr("(이름 없음)") : index).font(.headline)
+                Spacer()
+            }
+            if index.isEmpty {
+                Text(tr("인덱스 이름이 없어요.")).font(.callout).foregroundStyle(.orange)
+            } else if !isLive(t) {
+                Label(tr("라이브에 없는 새 인덱스 — '매핑 추출'로 생성하세요."), systemImage: "plus.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if let p = plan(for: t) {
+                if !p.hasChanges {
+                    Label(tr("변경 없음 — 라이브 매핑과 같아요."), systemImage: "checkmark.circle")
+                        .font(.callout).foregroundStyle(.green)
+                } else {
+                    if !p.added.isEmpty {
+                        Text(tr("즉시 추가 가능: %@", p.added.map(\.name).joined(separator: ", ")))
+                            .font(.callout)
+                        Button(tr("즉시 추가 → 콘솔로")) {
+                            openConsole(ESModelGen.addFieldsRequest(index: index, fields: p.addFields))
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    if p.needsReindex {
+                        if !p.typeChanged.isEmpty {
+                            Text(tr("타입 변경: %@", p.typeChanged.map { "\($0.name)" }.joined(separator: ", ")))
+                                .font(.callout).foregroundStyle(.orange)
+                        }
+                        if !p.removed.isEmpty {
+                            Text(tr("삭제: %@", p.removed.map(\.name).joined(separator: ", ")))
+                                .font(.callout).foregroundStyle(.orange)
+                        }
+                        Label(tr("타입 변경·삭제는 바로 못 고쳐요 → reindex 필요"), systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange)
+                        Button(tr("reindex 계획 → 콘솔로")) {
+                            openConsole(ESModelGen.reindexRequests(index: index, fields: modelPairs(t)))
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+            Divider()
+        }
+    }
+}
+
 // MARK: - DB 와 비교 (Synchronize)
 
 struct ModelCompareSheet: View {
