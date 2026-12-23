@@ -139,6 +139,31 @@ extension L10nEnglish {
         "삭제: %@": "Removed: %@",
         "타입 변경·삭제는 바로 못 고쳐요 → reindex 필요": "Type changes and removals can’t be edited in place → reindex needed",
         "reindex 계획 → 콘솔로": "Reindex plan → console",
+        // 매핑 고급 옵션 (필드 옵션 · 인덱스 설정)
+        "필드명": "Field name",
+        "필드 삭제": "Delete field",
+        // ES 관계(문서용 연결선 — FK·매핑 영향 없음)
+        "1:N 참조(연결) — 부모, 자식 인덱스 순서로 눌러요. 문서용 연결선만 생기고 필드·매핑엔 영향 없어요":
+            "1:N reference (link) — click the parent, then the child index. Draws a documentation link only; no field or mapping change.",
+        "1:1 참조(연결) — 부모, 자식 인덱스 순서로 눌러요. 문서용 연결선만 생기고 필드·매핑엔 영향 없어요":
+            "1:1 reference (link) — click the parent, then the child index. Draws a documentation link only; no field or mapping change.",
+        "%@ 참조 · 부모 %@ → 이제 자식 인덱스를 누르세요 (연결선만, 필드 안 생김)":
+            "%@ reference · parent %@ → now click the child index (link only, no field created)",
+        "%@ 참조 · 먼저 부모(참조되는) 인덱스를 누르세요": "%@ reference · first click the parent (referenced) index",
+        "대상 DB — ES 를 고르면 인덱스·매핑 모델링으로 바뀌고, 관계는 문서용 연결선, SQL 추출 대신 매핑 추출이 돼요":
+            "Target DB — pick ES to switch to index/mapping modeling; relations become documentation links and SQL extract becomes mapping extract.",
+        " · 참조(문서용)": " · reference (doc only)",
+        "인덱스 %@ · 참조 %@": "Indices %@ · refs %@",
+        "옵션": "Options",
+        "text → analyzer, keyword → ignore_above": "text → analyzer, keyword → ignore_above",
+        "분석기 — 예: standard, english, nori": "Analyzer — e.g. standard, english, nori",
+        "이 길이를 넘는 값은 색인하지 않아요 — 예: 256": "Values longer than this aren’t indexed — e.g. 256",
+        "설정": "Settings",
+        "인덱스 설정 — 생성 시 PUT 본문의 settings · mappings.dynamic 로 들어가요.": "Index settings — go into the PUT body’s settings and mappings.dynamic on create.",
+        "샤드 수": "Shards",
+        "복제본 수": "Replicas",
+        "기본": "Default",
+        "매핑에 없는 필드가 들어올 때 — 기본·true(추가) / false(무시) / strict(거부)": "When a field not in the mapping arrives — default/true (add) / false (ignore) / strict (reject)",
         "인덱스 설명 (모델 메모로만 남고 매핑에는 안 들어가요)": "Index note (kept in the model only; not part of the mapping)",
         "%@ 인덱스에 이름이 없어요.": "Index %@ has no name.",
         "인덱스 이름 %@ 이(가) 중복돼요.": "Index name %@ is duplicated.",

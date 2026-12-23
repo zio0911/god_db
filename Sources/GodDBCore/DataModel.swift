@@ -47,9 +47,15 @@ public struct ModelTable: Codable, Identifiable, Hashable, Sendable {
     public var y: Double
     /// 카드 머리 색 (nil 이면 기본)
     public var color: String?
+    /// ES 인덱스 설정 (Optional — 예전 모델 파일 그대로 읽힘). SQL 에선 안 씀.
+    public var esShards: Int?
+    public var esReplicas: Int?
+    /// "" / "true" / "false" / "strict"
+    public var esDynamic: String?
 
     public init(id: UUID = UUID(), logicalName: String = "", physicalName: String = "", comment: String = "",
-                columns: [ModelColumn] = [], indexes: [ModelIndex] = [], x: Double = 40, y: Double = 40, color: String? = nil) {
+                columns: [ModelColumn] = [], indexes: [ModelIndex] = [], x: Double = 40, y: Double = 40, color: String? = nil,
+                esShards: Int? = nil, esReplicas: Int? = nil, esDynamic: String? = nil) {
         self.id = id
         self.logicalName = logicalName
         self.physicalName = physicalName
@@ -59,6 +65,9 @@ public struct ModelTable: Codable, Identifiable, Hashable, Sendable {
         self.x = x
         self.y = y
         self.color = color
+        self.esShards = esShards
+        self.esReplicas = esReplicas
+        self.esDynamic = esDynamic
     }
 
     public var primaryKey: [ModelColumn] { columns.filter(\.primaryKey) }
@@ -80,10 +89,13 @@ public struct ModelColumn: Codable, Identifiable, Hashable, Sendable {
     /// SQL 식 그대로 (문자열이면 'A' 처럼 따옴표 포함). 비우면 DEFAULT 없음
     public var defaultValue: String
     public var comment: String
+    /// ES 매핑 고급 옵션 (analyzer, ignore_above, index, format, null_value, copy_to 등). SQL 에선 안 씀.
+    /// Optional 이라 예전 모델 파일(키 없음)도 그대로 읽힌다.
+    public var esOptions: [String: String]?
 
     public init(id: UUID = UUID(), logicalName: String = "", physicalName: String = "", dataType: String = "varchar(100)",
                 primaryKey: Bool = false, notNull: Bool = false, autoIncrement: Bool = false, unique: Bool = false,
-                defaultValue: String = "", comment: String = "") {
+                defaultValue: String = "", comment: String = "", esOptions: [String: String]? = nil) {
         self.id = id
         self.logicalName = logicalName
         self.physicalName = physicalName
@@ -94,7 +106,11 @@ public struct ModelColumn: Codable, Identifiable, Hashable, Sendable {
         self.unique = unique
         self.defaultValue = defaultValue
         self.comment = comment
+        self.esOptions = esOptions
     }
+
+    /// ES 옵션 하나 읽기 (없으면 빈 문자열).
+    public func esOption(_ key: String) -> String { esOptions?[key] ?? "" }
 
     public var displayName: String {
         !logicalName.isEmpty ? logicalName : (!physicalName.isEmpty ? physicalName : tr("(이름 없음)"))
@@ -219,7 +235,15 @@ extension DataModel {
     /// 관계 추가: 부모 기본 키를 자식에 FK 컬럼으로 복사 (이미 같은 물리명/논리명 컬럼이 있으면 그 컬럼을 쓴다)
     @discardableResult
     public mutating func addRelation(parent: UUID, child: UUID, cardinality: ModelRelation.Cardinality = .oneToMany,
-                                     identifying: Bool = false) -> UUID? {
+                                     identifying: Bool = false, createColumns: Bool = true) -> UUID? {
+        // ES 등 FK 가 없는 모델: 연결선(문서용 참조)만 저장하고 FK 컬럼은 만들지 않는다.
+        if !createColumns {
+            guard table(parent) != nil, tableIndex(child) != nil else { return nil }
+            let r = ModelRelation(parent: parent, child: child, cardinality: cardinality, identifying: false, pairs: [])
+            relations.append(r)
+            touch()
+            return r.id
+        }
         guard let p = table(parent), let ci = tableIndex(child) else { return nil }
         let keys = p.primaryKey.isEmpty ? Array(p.columns.prefix(1)) : p.primaryKey
         guard !keys.isEmpty else { return nil }

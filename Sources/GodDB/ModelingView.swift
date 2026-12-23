@@ -94,7 +94,8 @@ struct ModelListView: View {
                         HStack(spacing: 4) {
                             KindBadge(kind: m.kind)
                             if m.kind == .elasticsearch {
-                                Text(tr("인덱스 %@", "\(m.tables.count)"))
+                                Text(m.relations.isEmpty ? tr("인덱스 %@", "\(m.tables.count)")
+                                                         : tr("인덱스 %@ · 참조 %@", "\(m.tables.count)", "\(m.relations.count)"))
                             } else {
                                 Text(tr("테이블 %@ · 관계 %@", "\(m.tables.count)", "\(m.relations.count)"))
                             }
@@ -262,6 +263,12 @@ struct ModelEditorView: View {
         case .addTable: return tr("빈 곳을 누르면 테이블이 생겨요. (Esc: 선택 도구)")
         case .relation(let c, let identifying):
             let kind = (identifying ? tr("식별 ") : "") + c.title
+            if isES {
+                if let p = pendingParent, let t = model.table(p) {
+                    return tr("%@ 참조 · 부모 %@ → 이제 자식 인덱스를 누르세요 (연결선만, 필드 안 생김)", kind, t.displayName)
+                }
+                return tr("%@ 참조 · 먼저 부모(참조되는) 인덱스를 누르세요", kind)
+            }
             if let p = pendingParent, let t = model.table(p) {
                 return tr("%@ 관계 · 부모 %@ → 이제 자식(FK 를 받을) 테이블을 누르세요", kind, t.displayName)
             }
@@ -283,14 +290,19 @@ struct ModelEditorView: View {
             }
             .labelsHidden()
             .fixedSize()
-            .help(tr("대상 DB — ES 를 고르면 인덱스·매핑 모델링으로 바뀌고, 관계·SQL 추출은 꺼져요"))
+            .help(tr("대상 DB — ES 를 고르면 인덱스·매핑 모델링으로 바뀌고, 관계는 문서용 연결선, SQL 추출 대신 매핑 추출이 돼요"))
             Divider().frame(height: 16)
             toolButton(.select, "cursorarrow", tr("선택 / 이동 — 테이블·관계를 눌러 고르고, 카드를 끌어 옮겨요"))
             toolButton(.addTable, "tablecells.badge.ellipsis",
                        isES ? tr("인덱스 추가 — 이 도구를 고른 뒤 빈 곳을 누르면 새 인덱스가 생겨요")
                             : tr("테이블 추가 — 이 도구를 고른 뒤 다이어그램 빈 곳을 누르면 새 테이블이 생겨요"))
-            if !isES {
-                // ES 는 인덱스 간 관계(FK)가 없어 관계 도구를 숨긴다
+            if isES {
+                // ES 는 FK 가 없어 '연결선(문서용 참조)'만 — 필드는 안 생기고 매핑에도 안 들어감
+                toolButton(.relation(.oneToMany, identifying: false), "arrow.triangle.branch",
+                           tr("1:N 참조(연결) — 부모, 자식 인덱스 순서로 눌러요. 문서용 연결선만 생기고 필드·매핑엔 영향 없어요"), label: "1:N")
+                toolButton(.relation(.oneToOne, identifying: false), "arrow.left.and.right",
+                           tr("1:1 참조(연결) — 부모, 자식 인덱스 순서로 눌러요. 문서용 연결선만 생기고 필드·매핑엔 영향 없어요"), label: "1:1")
+            } else {
                 toolButton(.relation(.oneToMany, identifying: false), "arrow.triangle.branch",
                            tr("1:N 비식별 관계 — 부모 테이블, 자식 테이블 순서로 누르면 FK 컬럼이 자식에 생겨요"), label: "1:N")
                 toolButton(.relation(.oneToMany, identifying: true), "arrow.triangle.branch",
@@ -468,6 +480,8 @@ struct ModelCanvas: View {
     @State private var dragStart: [UUID: CGPoint] = [:]
     @State private var hovered: UUID?
 
+    private var isES: Bool { model.kind == .elasticsearch }
+
     static let cardWidth: CGFloat = 260
     static let headerHeight: CGFloat = 34
     static let rowHeight: CGFloat = 20
@@ -557,6 +571,7 @@ struct ModelCanvas: View {
     private func relationHelp(_ r: ModelRelation) -> String {
         let p = model.table(r.parent)?.displayName ?? "?"
         let c = model.table(r.child)?.displayName ?? "?"
+        if isES { return "\(p) → \(c) · \(r.cardinality.title)" + tr(" · 참조(문서용)") }
         return "\(p) → \(c) · \(r.cardinality.title)" + (r.identifying ? tr(" · 식별") : tr(" · 비식별"))
             + (r.createConstraint ? "" : tr(" · FK 제약 없음"))
     }
@@ -569,7 +584,9 @@ struct ModelCanvas: View {
         case .relation(let c, let identifying):
             if let parent = pendingParent {
                 app.modeling.checkpoint(model.id)
-                if let r = model.addRelation(parent: parent, child: id, cardinality: c, identifying: identifying) {
+                // ES 인덱스는 FK 가 없어 연결선(문서용 참조)만 만든다. SQL 은 FK 컬럼을 생성.
+                if let r = model.addRelation(parent: parent, child: id, cardinality: c,
+                                             identifying: identifying, createColumns: !isES) {
                     selection = .relation(r)
                 } else {
                     app.log(.warning, .schema, tr("부모 테이블에 컬럼이 없어서 관계를 만들 수 없어요."))

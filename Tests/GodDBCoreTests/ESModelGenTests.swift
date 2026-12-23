@@ -104,6 +104,57 @@ struct ESModelGenTests {
         #expect(r.contains("\"order_no\""))
     }
 
+    @Test("고급 옵션: analyzer(text)·ignore_above(keyword)·settings·dynamic")
+    func advancedOptions() {
+        var t = ModelTable(logicalName: "글", physicalName: "docs")
+        t.esShards = 2; t.esReplicas = 1; t.esDynamic = "strict"
+        t.columns = [
+            ModelColumn(physicalName: "title", dataType: "text", esOptions: ["analyzer": "english"]),
+            ModelColumn(physicalName: "tag", dataType: "keyword", esOptions: ["ignore_above": "256"]),
+            ModelColumn(physicalName: "note", dataType: "text", esOptions: ["ignore_above": "99"]),   // text 엔 ignore_above 무시
+            ModelColumn(physicalName: "code", dataType: "keyword", esOptions: ["analyzer": "english"]),// keyword 엔 analyzer 무시
+        ]
+        let body = ESModelGen.createBody(for: t)
+        #expect(body.contains("analyzer") && body.contains("english"))
+        #expect(body.contains("256"))
+        #expect(body.contains("number_of_shards"))
+        #expect(body.contains("number_of_replicas"))
+        #expect(body.contains("strict"))
+        #expect(!body.contains("99"))                      // text 필드의 ignore_above 는 안 들어감
+        // keyword(code)의 analyzer 는 무시 → english 는 title(text) 때문에 한 번만
+        #expect(body.components(separatedBy: "english").count - 1 == 1)
+    }
+
+    @Test("옵션 없는 모델은 settings/dynamic 없이 properties 만")
+    func noOptionsStaysSimple() {
+        var t = ModelTable(physicalName: "plain")
+        t.columns = [ModelColumn(physicalName: "name", dataType: "keyword")]
+        let body = ESModelGen.createBody(for: t)
+        #expect(body.contains("properties"))
+        #expect(!body.contains("settings"))
+        #expect(!body.contains("dynamic"))
+    }
+
+    @Test("ES 관계는 링크 전용 — FK 컬럼·매핑에 안 들어감")
+    func esRelationIsLinkOnly() {
+        var m = DataModel(name: "링크", kind: .elasticsearch)
+        let parent = ModelTable(logicalName: "주문", physicalName: "orders",
+                                columns: [ModelColumn(physicalName: "order_no", dataType: "keyword")])
+        let child = ModelTable(logicalName: "품목", physicalName: "items",
+                               columns: [ModelColumn(physicalName: "sku", dataType: "keyword")])
+        m.tables = [parent, child]
+        let childColsBefore = m.tables[1].columns.count
+        let rid = m.addRelation(parent: parent.id, child: child.id, createColumns: false)
+        #expect(rid != nil)
+        #expect(m.relations.count == 1)
+        #expect(m.relations[0].pairs.isEmpty)              // 연결선만
+        #expect(m.tables[1].columns.count == childColsBefore)  // FK 컬럼 안 생김
+        // 매핑 추출에 FK 흔적(order 참조)이 전혀 없어야 함
+        let text = ESModelGen.mappingRequests(m)
+        #expect(!text.lowercased().contains("order_no_") && !text.lowercased().contains("orders_id") && !text.contains("fk"))
+        #expect(text.contains("sku") && text.contains("order_no"))  // 원래 필드는 그대로
+    }
+
     @Test("ES 자주 쓰는 타입은 ES 전용 (SQL 타입 아님)")
     func esCommonTypes() {
         let types = DataModel.commonTypes(.elasticsearch)

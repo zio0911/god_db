@@ -1807,6 +1807,14 @@ scenario("esSync") {
             key("escape")
         } else { check("두 번째 비교 · 적용", false) }
     } else { check("필드 추가 버튼", false) }
+
+    // 고급 옵션 UI: 필드 그리드 '옵션' 열 + '설정' 탭(샤드/복제본/dynamic)
+    check("ES 필드 그리드에 '옵션' 열", app.find(3, hasText("옵션")) != nil)
+    if let setTab = app.find(3, { $0.role == "AXRadioButton" && $0.label == "설정" }) {
+        click(setTab)
+        check("설정 탭: 샤드 수 · 복제본 수 · dynamic",
+              app.find(3, hasText("샤드 수")) != nil && app.find(2, hasText("복제본 수")) != nil && app.find(2, hasText("dynamic")) != nil)
+    } else { check("'설정' 탭", false) }
 }
 
 // 디버그: uitest <pid> --dump  → 지금 화면 요소 목록
