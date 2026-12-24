@@ -235,7 +235,12 @@ struct PasswordPromptView: View {
             Toggle(tr("macOS 키체인에 비밀번호 저장"), isOn: $save)
             Text(save ? tr("다음부터는 묻지 않고 바로 연결해요.") : tr("앱을 끄기 전까지만 기억하고, 다음 실행 때 다시 물어봐요."))
                 .font(.caption).foregroundStyle(.secondary)
+            Divider()
+            Text(tr("비밀번호가 없는 DB(레디스 등)인가요? '비밀번호 없음'으로 바꾸면 다음부터 안 물어봐요."))
+                .font(.caption).foregroundStyle(.secondary)
             HStack {
+                Button(tr("비밀번호 없음으로 변경")) { app.useNoPassword(for: prompt.profile) }
+                    .help(tr("이 접속을 '비밀번호 없음'으로 바꾸고 빈 비밀번호로 바로 연결해요."))
                 Spacer()
                 Button(tr("취소")) { app.passwordPrompt = nil }
                     .keyboardShortcut(.cancelAction)
