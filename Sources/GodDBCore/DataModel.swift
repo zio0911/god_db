@@ -47,9 +47,15 @@ public struct ModelTable: Codable, Identifiable, Hashable, Sendable {
     public var y: Double
     /// 카드 머리 색 (nil 이면 기본)
     public var color: String?
+    /// ES 인덱스 설정 (Optional — 예전 모델 파일 그대로 읽힘). SQL 에선 안 씀.
+    public var esShards: Int?
+    public var esReplicas: Int?
+    /// "" / "true" / "false" / "strict"
+    public var esDynamic: String?
 
     public init(id: UUID = UUID(), logicalName: String = "", physicalName: String = "", comment: String = "",
-                columns: [ModelColumn] = [], indexes: [ModelIndex] = [], x: Double = 40, y: Double = 40, color: String? = nil) {
+                columns: [ModelColumn] = [], indexes: [ModelIndex] = [], x: Double = 40, y: Double = 40, color: String? = nil,
+                esShards: Int? = nil, esReplicas: Int? = nil, esDynamic: String? = nil) {
         self.id = id
         self.logicalName = logicalName
         self.physicalName = physicalName
@@ -59,6 +65,9 @@ public struct ModelTable: Codable, Identifiable, Hashable, Sendable {
         self.x = x
         self.y = y
         self.color = color
+        self.esShards = esShards
+        self.esReplicas = esReplicas
+        self.esDynamic = esDynamic
     }
 
     public var primaryKey: [ModelColumn] { columns.filter(\.primaryKey) }
@@ -80,10 +89,13 @@ public struct ModelColumn: Codable, Identifiable, Hashable, Sendable {
     /// SQL 식 그대로 (문자열이면 'A' 처럼 따옴표 포함). 비우면 DEFAULT 없음
     public var defaultValue: String
     public var comment: String
+    /// ES 매핑 고급 옵션 (analyzer, ignore_above, index, format, null_value, copy_to 등). SQL 에선 안 씀.
+    /// Optional 이라 예전 모델 파일(키 없음)도 그대로 읽힌다.
+    public var esOptions: [String: String]?
 
     public init(id: UUID = UUID(), logicalName: String = "", physicalName: String = "", dataType: String = "varchar(100)",
                 primaryKey: Bool = false, notNull: Bool = false, autoIncrement: Bool = false, unique: Bool = false,
-                defaultValue: String = "", comment: String = "") {
+                defaultValue: String = "", comment: String = "", esOptions: [String: String]? = nil) {
         self.id = id
         self.logicalName = logicalName
         self.physicalName = physicalName
@@ -94,7 +106,11 @@ public struct ModelColumn: Codable, Identifiable, Hashable, Sendable {
         self.unique = unique
         self.defaultValue = defaultValue
         self.comment = comment
+        self.esOptions = esOptions
     }
+
+    /// ES 옵션 하나 읽기 (없으면 빈 문자열).
+    public func esOption(_ key: String) -> String { esOptions?[key] ?? "" }
 
     public var displayName: String {
         !logicalName.isEmpty ? logicalName : (!physicalName.isEmpty ? physicalName : tr("(이름 없음)"))
@@ -196,8 +212,13 @@ extension DataModel {
         let n = tables.count + 1
         let pos = point ?? CGPoint(x: 40 + Double((n - 1) % 4) * 300, y: 40 + Double((n - 1) / 4) * 260)
                 var t = ModelTable(logicalName: logicalName.isEmpty ? tr("테이블%@", "\(n)") : logicalName, x: pos.x, y: pos.y)
-        t.columns = [ModelColumn(logicalName: tr("ID"), physicalName: "", dataType: "bigint", primaryKey: true, notNull: true,
-                                 autoIncrement: true)]
+        if kind == .elasticsearch {
+            // ES 인덱스: 기본 키/자동증가 개념이 없으니 keyword 필드 하나로 시작
+            t.columns = [ModelColumn(logicalName: tr("이름"), physicalName: "name", dataType: "keyword")]
+        } else {
+            t.columns = [ModelColumn(logicalName: tr("ID"), physicalName: "", dataType: "bigint", primaryKey: true, notNull: true,
+                                     autoIncrement: true)]
+        }
         tables.append(t)
         touch()
         return t.id
@@ -214,7 +235,15 @@ extension DataModel {
     /// 관계 추가: 부모 기본 키를 자식에 FK 컬럼으로 복사 (이미 같은 물리명/논리명 컬럼이 있으면 그 컬럼을 쓴다)
     @discardableResult
     public mutating func addRelation(parent: UUID, child: UUID, cardinality: ModelRelation.Cardinality = .oneToMany,
-                                     identifying: Bool = false) -> UUID? {
+                                     identifying: Bool = false, createColumns: Bool = true) -> UUID? {
+        // ES 등 FK 가 없는 모델: 연결선(문서용 참조)만 저장하고 FK 컬럼은 만들지 않는다.
+        if !createColumns {
+            guard table(parent) != nil, tableIndex(child) != nil else { return nil }
+            let r = ModelRelation(parent: parent, child: child, cardinality: cardinality, identifying: false, pairs: [])
+            relations.append(r)
+            touch()
+            return r.id
+        }
         guard let p = table(parent), let ci = tableIndex(child) else { return nil }
         let keys = p.primaryKey.isEmpty ? Array(p.columns.prefix(1)) : p.primaryKey
         guard !keys.isEmpty else { return nil }
@@ -326,39 +355,53 @@ extension DataModel {
         func valid(_ s: String) -> Bool {
             ident.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
         }
+        // ES(인덱스·필드)는 기본 키·FK 개념이 없고 이름 규칙도 달라, PK·식별자 경고를 내지 않는다.
+        let isES = kind == .elasticsearch
         for t in tables {
             let name = t.physicalName.trimmingCharacters(in: .whitespaces)
             if name.isEmpty {
-                out.append(.init(level: .error, message: tr("%@ 테이블에 물리명이 없어요.", t.displayName), table: t.id))
+                out.append(.init(level: .error,
+                                 message: isES ? tr("%@ 인덱스에 이름이 없어요.", t.displayName)
+                                               : tr("%@ 테이블에 물리명이 없어요.", t.displayName), table: t.id))
             } else {
                 if !tableNames.insert(name.lowercased()).inserted {
-                    out.append(.init(level: .error, message: tr("테이블 물리명 %@ 이(가) 중복돼요.", name), table: t.id))
+                    out.append(.init(level: .error,
+                                     message: isES ? tr("인덱스 이름 %@ 이(가) 중복돼요.", name)
+                                                   : tr("테이블 물리명 %@ 이(가) 중복돼요.", name), table: t.id))
                 }
-                if !valid(name) {
+                if !isES, !valid(name) {
                     out.append(.init(level: .warning, message: tr("%@ 테이블 물리명에 영문·숫자·_ 외 글자가 있어요.", name), table: t.id))
                 }
             }
             if t.columns.isEmpty {
-                out.append(.init(level: .error, message: tr("%@ 테이블에 컬럼이 없어요.", t.displayName), table: t.id))
+                out.append(.init(level: .error,
+                                 message: isES ? tr("%@ 인덱스에 필드가 없어요.", t.displayName)
+                                               : tr("%@ 테이블에 컬럼이 없어요.", t.displayName), table: t.id))
             }
-            if t.primaryKey.isEmpty, !t.columns.isEmpty {
+            if !isES, t.primaryKey.isEmpty, !t.columns.isEmpty {
                 out.append(.init(level: .warning, message: tr("%@ 테이블에 기본 키가 없어요.", t.displayName), table: t.id))
             }
             var colNames = Set<String>()
             for c in t.columns {
                 let cn = c.physicalName.trimmingCharacters(in: .whitespaces)
                 if cn.isEmpty {
-                    out.append(.init(level: .error, message: tr("%@.%@ 컬럼에 물리명이 없어요.", t.displayName, c.displayName), table: t.id))
+                    out.append(.init(level: .error,
+                                     message: isES ? tr("%@.%@ 필드에 이름이 없어요.", t.displayName, c.displayName)
+                                                   : tr("%@.%@ 컬럼에 물리명이 없어요.", t.displayName, c.displayName), table: t.id))
                     continue
                 }
                 if !colNames.insert(cn.lowercased()).inserted {
-                    out.append(.init(level: .error, message: tr("%@ 테이블의 컬럼 %@ 이(가) 중복돼요.", t.displayName, cn), table: t.id))
+                    out.append(.init(level: .error,
+                                     message: isES ? tr("%@ 인덱스의 필드 %@ 이(가) 중복돼요.", t.displayName, cn)
+                                                   : tr("%@ 테이블의 컬럼 %@ 이(가) 중복돼요.", t.displayName, cn), table: t.id))
                 }
-                if !valid(cn) {
+                if !isES, !valid(cn) {
                     out.append(.init(level: .warning, message: tr("%@.%@ 물리명에 영문·숫자·_ 외 글자가 있어요.", t.displayName, cn), table: t.id))
                 }
                 if c.dataType.trimmingCharacters(in: .whitespaces).isEmpty {
-                    out.append(.init(level: .error, message: tr("%@.%@ 컬럼의 타입이 비어 있어요.", t.displayName, cn), table: t.id))
+                    out.append(.init(level: .error,
+                                     message: isES ? tr("%@.%@ 필드의 타입이 비어 있어요.", t.displayName, cn)
+                                                   : tr("%@.%@ 컬럼의 타입이 비어 있어요.", t.displayName, cn), table: t.id))
                 }
             }
         }
@@ -586,7 +629,11 @@ extension DataModel {
     /// 타입 칸 메뉴에 보일 자주 쓰는 타입
     public static func commonTypes(_ kind: DatabaseKind) -> [String] {
         switch kind {
-        case .mysql, .redis, .elasticsearch:
+        case .elasticsearch:
+            // ES 매핑 필드 타입 (SQL 타입이 아니라 ES 고유 타입)
+            return ["keyword", "text", "long", "integer", "short", "byte", "double", "float",
+                    "boolean", "date", "object", "nested", "geo_point", "ip", "binary"]
+        case .mysql, .redis:
             return ["bigint", "int", "smallint", "tinyint(1)", "decimal(12,2)", "varchar(50)", "varchar(100)", "varchar(255)",
                     "char(1)", "text", "longtext", "json", "date", "datetime", "datetime(3)", "timestamp"]
         case .postgres:

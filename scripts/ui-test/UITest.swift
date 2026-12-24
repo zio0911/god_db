@@ -1760,6 +1760,63 @@ scenario("dbeaverPasswords") {
     if !answer("취소", timeout: 2) { key("escape") }
 }
 
+scenario("esSync") {
+    // ES: 접속 → 모델링 탭 → 현재 ES 에서 가져오기 → 비교·적용(변경 없음) → 필드 추가 → 비교·적용(즉시 추가)
+    guard let row = app.find(5, role("AXStaticText", "로컬 ES")) else { throw Abort(message: "ES 접속이 사이드바에 없어요") }
+    click(row)
+    let connected = app.find(15, { $0.role == "AXStaticText" && $0.value == "members" }) != nil
+        || app.find(5, role("AXTextArea")) != nil
+    check("ES 접속 연결", connected)
+
+    guard let seg = app.find(3, { $0.role == "AXRadioButton" && $0.label == "모델링" }) else { throw Abort(message: "모델링 버튼 없음") }
+    click(seg)
+    defer { if let q = app.find(2, { $0.role == "AXRadioButton" && $0.label == "쿼리" }) { click(q) } }
+
+    // + 메뉴 → 현재 ES 접속에서 가져오기
+    guard let plus = app.find(3, { $0.role == "AXMenuButton" && $0.label.contains("새 모델 / 리버스") }) else {
+        check("모델 + 메뉴", false); return
+    }
+    press(plus)
+    guard let item = findMenuItem(3, { $0.label.hasPrefix("현재 ES 접속에서 가져오기") }) else {
+        key("escape"); check("'현재 ES 접속에서 가져오기' 메뉴 항목", false); return
+    }
+    press(item)
+    let imported = app.find(8, { !$0.modal && $0.role == "AXStaticText" && $0.value == "members" }) != nil
+    check("ES 가져오기 → members 모델", imported)
+
+    func openSync() -> Bool {
+        guard let sync = app.find(4, { $0.role == "AXButton" && $0.label.contains("비교 · 적용") }) else { return false }
+        press(sync); return true
+    }
+    // 1) 가져온 직후엔 라이브와 같음 → 변경 없음
+    guard openSync() else { check("비교 · 적용 버튼", false); return }
+    check("비교·적용 시트: 변경 없음", app.find(8, hasText("변경 없음")) != nil)
+    key("escape")
+
+    // 2) 필드 추가 → 비교·적용 → 즉시 추가 진단
+    if let card = app.snapshot().first(where: { !$0.modal && $0.role == "AXStaticText" && $0.value == "members" }) {
+        click(card)
+    }
+    if let addField = app.find(4, { $0.role == "AXButton" && $0.label.contains("필드 추가") }) {
+        press(addField)
+        check("필드 추가 버튼 눌림", true)
+        if openSync() {
+            let added = app.find(8, hasText("즉시 추가 가능")) != nil
+            check("비교·적용 시트: 즉시 추가 가능 진단", added,
+                  app.snapshot().first { $0.text.contains("추가") && $0.modal }?.text ?? "")
+            key("escape")
+        } else { check("두 번째 비교 · 적용", false) }
+    } else { check("필드 추가 버튼", false) }
+
+    // 고급 옵션 UI: 필드 그리드 '옵션' 열 + '설정' 탭(샤드/복제본/dynamic)
+    check("ES 필드 그리드에 '옵션' 열", app.find(3, hasText("옵션")) != nil)
+    if let setTab = app.find(3, { $0.role == "AXRadioButton" && $0.label == "설정" }) {
+        click(setTab)
+        check("설정 탭: 샤드 수 · 복제본 수 · dynamic",
+              app.find(3, hasText("샤드 수")) != nil && app.find(2, hasText("복제본 수")) != nil && app.find(2, hasText("dynamic")) != nil)
+    } else { check("'설정' 탭", false) }
+}
+
 // 디버그: uitest <pid> --dump  → 지금 화면 요소 목록
 if CommandLine.arguments.dropFirst(2).first == "--dump" {
     for n in app.snapshot() where !["AXRow", "AXCell", "AXColumn", "AXScrollBar", "AXValueIndicator"].contains(n.role)
