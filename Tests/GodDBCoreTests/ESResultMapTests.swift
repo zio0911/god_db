@@ -64,6 +64,12 @@ struct ESResultMapTests {
         #expect(ESSession.classify(method: "DELETE", path: "/idx") == .delete)
         #expect(ESSession.classify(method: "POST", path: "/_reindex") == .execute)
         #expect(ESSession.classify(method: "POST", path: "/_aliases") == .ddl)
+        // 읽기 전용 POST 는 쓰기로 잡히면 안 된다 (읽기전용 접속에서 막히거나 확인창이 뜸)
+        #expect(ESSession.classify(method: "POST", path: "/idx/_analyze") == .read)
+        #expect(ESSession.classify(method: "POST", path: "/_analyze") == .read)
+        #expect(ESSession.classify(method: "POST", path: "/idx/_field_caps") == .read)
+        #expect(ESSession.classify(method: "POST", path: "/idx/_mget") == .read)
+        #expect(ESSession.classify(method: "POST", path: "/idx/_doc") == .execute)   // 색인은 쓰기 유지
     }
 
     @Test func errorMessageParses() {
@@ -104,6 +110,45 @@ struct ESResultMapTests {
     }
 
     // MARK: - 전송 메서드 (본문 있는 GET → POST, -1103 회피)
+
+    // MARK: - 매핑 역설계 (필드 평탄화)
+
+    @Test func parsesMappingToFlatFields() {
+        let json = """
+        { "members": { "mappings": { "properties": {
+            "name": { "type": "keyword" },
+            "grade": { "type": "integer" },
+            "profile": { "properties": { "city": { "type": "keyword" } } }
+        } } } }
+        """
+        let fields = ESMapping.fields(from: Data(json.utf8))
+        // 경로순 정렬: grade, name, profile(object), profile.city
+        #expect(fields.map(\.path) == ["grade", "name", "profile", "profile.city"])
+        #expect(fields.first { $0.path == "profile" }?.type == "object")
+        #expect(fields.first { $0.path == "profile.city" }?.type == "keyword")
+        #expect(fields.first { $0.path == "profile.city" }?.depth == 1)
+        #expect(fields.first { $0.path == "profile.city" }?.leaf == "city")
+    }
+
+    @Test func emptyMappingGivesNoFields() {
+        #expect(ESMapping.fields(from: Data("{}".utf8)).isEmpty)
+        #expect(ESMapping.fields(from: Data("not json".utf8)).isEmpty)
+    }
+
+    @Test func createBodyBuildsMappingAndRoundTrips() {
+        // 빈 이름(" ")은 빠지고, 나머지는 타입과 함께 들어간다
+        let body = ESMapping.createBody(fields: [("name", "keyword"), (" ", "long"), ("age", "integer")])
+        // 인덱스로 감싸 다시 파싱하면 필드가 복원된다
+        let fields = ESMapping.fields(from: Data("{ \"idx\": \(body) }".utf8))
+        #expect(Set(fields.map(\.path)) == ["name", "age"])
+        #expect(fields.first { $0.path == "age" }?.type == "integer")
+    }
+
+    @Test func createBodyEmptyGivesEmptyProperties() {
+        let body = ESMapping.createBody(fields: [])
+        #expect(body.contains("\"properties\": {}"))
+        #expect(ESMapping.fields(from: Data("{ \"i\": \(body) }".utf8)).isEmpty)
+    }
 
     @Test func wireMethodUpgradesGetWithBody() {
         #expect(ESSession.wireMethod("GET", hasBody: true) == "POST")   // 본문 있는 GET → POST

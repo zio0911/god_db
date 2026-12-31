@@ -192,8 +192,11 @@ public actor ESSession {
         case "DELETE": return .delete
         case "PUT": return .ddl                 // 인덱스 생성 · 매핑/설정 변경
         case "POST":
-            if p.contains("/_search") || p.hasSuffix("/_sql") || p.contains("/_count")
-                || p.contains("/_msearch") || p.contains("/_sql?") { return .read }
+            // 읽기 전용 POST 엔드포인트 (본문 있는 GET 을 POST 로 보내는 것 포함)
+            let reads = ["/_search", "/_msearch", "/_count", "/_sql", "/_analyze",
+                         "/_field_caps", "/_mget", "/_termvectors", "/_mtermvectors",
+                         "/_explain", "/_validate"]
+            if reads.contains(where: { p.contains($0) }) { return .read }
             if p.contains("/_reindex") { return .execute }
             if p.contains("/_aliases") { return .ddl }
             return .execute

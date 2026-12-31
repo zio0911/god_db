@@ -441,6 +441,21 @@ final class AppState {
         return { Keychain.password(for: id) }
     }
 
+    /// 비밀번호 입력창에서 "비밀번호 없음으로 변경"을 눌렀을 때:
+    /// 이 접속을 '비밀번호 없음'으로 바꿔 다음부터 묻지 않고 빈 비밀번호로 연결한다. (레디스 등)
+    func useNoPassword(for profile: ConnectionProfile) {
+        passwordPrompt = nil
+        var p = profile
+        p.noPassword = true
+        p.savePassword = false
+        if let i = profiles.firstIndex(where: { $0.id == p.id }) { profiles[i] = p }
+        sessionPasswords[p.id] = nil
+        Keychain.deletePassword(for: p.id)
+        persist()
+        log(.info, .app, tr("%@ 접속을 '비밀번호 없음'으로 바꿨어요. 다음부터 묻지 않아요.", p.name))
+        Task { await connect(p.id) }
+    }
+
     /// 비밀번호 입력창에서 확인을 눌렀을 때
     func submitPassword(_ password: String, save: Bool, for profile: ConnectionProfile) {
         passwordPrompt = nil

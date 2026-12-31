@@ -18,6 +18,8 @@ struct ModelTableEditor: View {
     private var tableIndex: Int { model.tableIndex(tableID) ?? -1 }
 
     private var table: ModelTable { model.tables[tableIndex] }
+    /// ES 모델: 테이블→인덱스, 컬럼→필드 로 부르고 SQL 전용 탭(인덱스·관계)은 숨긴다
+    private var isES: Bool { model.kind == .elasticsearch }
 
     var body: some View {
         // 테이블이 지워진 뒤 한 번 더 그려지는 경우 아무것도 그리지 않는다
@@ -36,11 +38,14 @@ struct ModelTableEditor: View {
                 TextField(tr("물리명"), text: $model.tables[tableIndex].physicalName)
                     .textFieldStyle(.roundedBorder).frame(width: 180)
                     .font(.system(.body, design: .monospaced))
-                    .help(tr("물리명 (실제 테이블 이름, 예: tb_member)"))
+                    .help(isES ? tr("인덱스 이름 (실제 ES 인덱스, 예: members)") : tr("물리명 (실제 테이블 이름, 예: tb_member)"))
                 Picker("", selection: $tab) {
-                    Text(tr("컬럼 %@", "\(table.columns.count)")).tag(0)
-                    Text(tr("인덱스 %@", "\(table.indexes.count)")).tag(1)
-                    Text(tr("관계 %@", "\(model.relations.filter { $0.child == table.id || $0.parent == table.id }.count)")).tag(2)
+                    Text(isES ? tr("필드 %@", "\(table.columns.count)") : tr("컬럼 %@", "\(table.columns.count)")).tag(0)
+                    if !isES {
+                        Text(tr("인덱스 %@", "\(table.indexes.count)")).tag(1)
+                        Text(tr("관계 %@", "\(model.relations.filter { $0.child == table.id || $0.parent == table.id }.count)")).tag(2)
+                    }
+                    if isES { Text(tr("설정")).tag(4) }
                     Text(tr("설명")).tag(3)
                 }
                 .pickerStyle(.segmented)
@@ -57,7 +62,7 @@ struct ModelTableEditor: View {
                 .help(tr("카드 색"))
                 Button(role: .destructive, action: onDelete) { Image(systemName: "trash") }
                     .buttonStyle(.hover)
-                    .help(tr("테이블 삭제"))
+                    .help(isES ? tr("인덱스 삭제") : tr("테이블 삭제"))
                 Button { selection = nil } label: { Image(systemName: "xmark") }
                     .buttonStyle(.hover)
                     .help(tr("닫기"))
@@ -69,9 +74,11 @@ struct ModelTableEditor: View {
             case 0: columnsGrid
             case 1: indexList
             case 2: relationList
+            case 4: esSettings
             default:
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(tr("테이블 설명 (DB 코멘트에 논리명 다음 줄로 들어가요)")).font(.caption).foregroundStyle(.secondary)
+                    Text(isES ? tr("인덱스 설명 (모델 메모로만 남고 매핑에는 안 들어가요)")
+                              : tr("테이블 설명 (DB 코멘트에 논리명 다음 줄로 들어가요)")).font(.caption).foregroundStyle(.secondary)
                     TextEditor(text: $model.tables[tableIndex].comment)
                         .font(.body)
                         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.15)))
@@ -89,17 +96,24 @@ struct ModelTableEditor: View {
             HStack(spacing: 6) {
                 Text("").frame(width: 40)
                 Text(tr("논리명")).frame(width: 140, alignment: .leading)
-                Text(tr("물리명")).frame(width: 140, alignment: .leading)
+                Text(isES ? tr("필드명") : tr("물리명")).frame(width: 140, alignment: .leading)
                 Text(tr("타입")).frame(width: 150, alignment: .leading)
-                Text("PK").frame(width: 26)
-                Text("NN").frame(width: 26)
-                Text("AI").frame(width: 26)
-                Text("UQ").frame(width: 26)
-                Text(tr("기본값")).frame(width: 110, alignment: .leading)
+                if isES {
+                    Text(tr("옵션")).frame(width: 170, alignment: .leading)
+                        .help(tr("text → analyzer, keyword → ignore_above"))
+                } else {
+                    Text("PK").frame(width: 26)
+                    Text("NN").frame(width: 26)
+                    Text("AI").frame(width: 26)
+                    Text("UQ").frame(width: 26)
+                    Text(tr("기본값")).frame(width: 110, alignment: .leading)
+                }
                 Text(tr("설명")).frame(maxWidth: .infinity, alignment: .leading)
                 Button {
-                    model.tables[tableIndex].columns.append(ModelColumn(logicalName: tr("새 컬럼")))
-                } label: { Label(tr("컬럼 추가"), systemImage: "plus") }
+                    model.tables[tableIndex].columns.append(
+                        ModelColumn(logicalName: isES ? tr("새 필드") : tr("새 컬럼"),
+                                    dataType: isES ? "keyword" : "varchar(100)"))
+                } label: { Label(isES ? tr("필드 추가") : tr("컬럼 추가"), systemImage: "plus") }
                     .buttonStyle(.hover)
             }
             .font(.caption).foregroundStyle(.secondary)
@@ -143,16 +157,22 @@ struct ModelTableEditor: View {
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
             .frame(width: 150)
-            Toggle("", isOn: c.primaryKey).labelsHidden().frame(width: 26)
-            Toggle("", isOn: Binding(get: { c.wrappedValue.notNull || c.wrappedValue.primaryKey },
-                                     set: { c.wrappedValue.notNull = $0 }))
-                .labelsHidden().frame(width: 26).disabled(c.wrappedValue.primaryKey)
-            Toggle("", isOn: c.autoIncrement).labelsHidden().frame(width: 26)
-            Toggle("", isOn: c.unique).labelsHidden().frame(width: 26).disabled(c.wrappedValue.primaryKey)
-            TextField(tr("없음"), text: c.defaultValue).frame(width: 110).font(.system(.callout, design: .monospaced))
+            if isES {
+                esOptionCell(c).frame(width: 170)
+            } else {
+                Toggle("", isOn: c.primaryKey).labelsHidden().frame(width: 26)
+                Toggle("", isOn: Binding(get: { c.wrappedValue.notNull || c.wrappedValue.primaryKey },
+                                         set: { c.wrappedValue.notNull = $0 }))
+                    .labelsHidden().frame(width: 26).disabled(c.wrappedValue.primaryKey)
+                Toggle("", isOn: c.autoIncrement).labelsHidden().frame(width: 26)
+                Toggle("", isOn: c.unique).labelsHidden().frame(width: 26).disabled(c.wrappedValue.primaryKey)
+                TextField(tr("없음"), text: c.defaultValue).frame(width: 110).font(.system(.callout, design: .monospaced))
+            }
             TextField("", text: c.comment)
-            Image(systemName: "link").foregroundStyle(Color.accentColor).opacity(isFK ? 1 : 0).frame(width: 14)
-                .help(tr("관계로 생긴 FK 컬럼"))
+            if !isES {
+                Image(systemName: "link").foregroundStyle(Color.accentColor).opacity(isFK ? 1 : 0).frame(width: 14)
+                    .help(tr("관계로 생긴 FK 컬럼"))
+            }
             Button(role: .destructive) {
                 let id = c.wrappedValue.id
                 app.modeling.checkpoint(model.id)
@@ -162,10 +182,83 @@ struct ModelTableEditor: View {
                 model.relations.removeAll { $0.pairs.isEmpty }
             } label: { Image(systemName: "minus.circle") }
                 .buttonStyle(.borderless)
-                .help(tr("컬럼 삭제"))
+                .help(isES ? tr("필드 삭제") : tr("컬럼 삭제"))
         }
         .textFieldStyle(.roundedBorder)
         .font(.callout)
+    }
+
+    /// ES 필드 옵션 칸: 타입에 맞는 옵션만 보여준다 (text → analyzer, keyword → ignore_above).
+    @ViewBuilder
+    private func esOptionCell(_ c: Binding<ModelColumn>) -> some View {
+        switch c.wrappedValue.dataType {
+        case "text":
+            TextField("analyzer", text: optBinding(c, "analyzer"))
+                .font(.system(.callout, design: .monospaced))
+                .help(tr("분석기 — 예: standard, english, nori"))
+        case "keyword":
+            TextField("ignore_above", text: optBinding(c, "ignore_above"))
+                .font(.system(.callout, design: .monospaced))
+                .help(tr("이 길이를 넘는 값은 색인하지 않아요 — 예: 256"))
+        default:
+            Text("—").foregroundStyle(.tertiary).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// ModelColumn.esOptions 의 키 하나에 묶이는 문자열 바인딩 (빈 값이면 키 제거).
+    private func optBinding(_ c: Binding<ModelColumn>, _ key: String) -> Binding<String> {
+        Binding(get: { c.wrappedValue.esOptions?[key] ?? "" },
+                set: { v in
+                    var d = c.wrappedValue.esOptions ?? [:]
+                    let t = v.trimmingCharacters(in: .whitespaces)
+                    if t.isEmpty { d[key] = nil } else { d[key] = t }
+                    c.wrappedValue.esOptions = d.isEmpty ? nil : d
+                })
+    }
+
+    // MARK: ES 인덱스 설정 (shards / replicas / dynamic)
+
+    private var esSettings: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(tr("인덱스 설정 — 생성 시 PUT 본문의 settings · mappings.dynamic 로 들어가요."))
+                .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 24) {
+                HStack(spacing: 6) {
+                    Text(tr("샤드 수"))
+                    TextField(tr("기본"), text: intBinding(\.esShards)).frame(width: 70).textFieldStyle(.roundedBorder)
+                }
+                HStack(spacing: 6) {
+                    Text(tr("복제본 수"))
+                    TextField(tr("기본"), text: intBinding(\.esReplicas)).frame(width: 70).textFieldStyle(.roundedBorder)
+                }
+            }
+            HStack(spacing: 8) {
+                Text("dynamic")
+                Picker("", selection: dynamicBinding) {
+                    Text(tr("기본")).tag("")
+                    Text("true").tag("true")
+                    Text("false").tag("false")
+                    Text("strict").tag("strict")
+                }
+                .pickerStyle(.segmented).fixedSize().labelsHidden()
+                .help(tr("매핑에 없는 필드가 들어올 때 — 기본·true(추가) / false(무시) / strict(거부)"))
+            }
+            Spacer()
+        }
+        .padding(12)
+    }
+
+    private func intBinding(_ kp: WritableKeyPath<ModelTable, Int?>) -> Binding<String> {
+        Binding(get: { model.tables[tableIndex][keyPath: kp].map(String.init) ?? "" },
+                set: { v in
+                    let t = v.trimmingCharacters(in: .whitespaces)
+                    model.tables[tableIndex][keyPath: kp] = t.isEmpty ? nil : Int(t)
+                })
+    }
+
+    private var dynamicBinding: Binding<String> {
+        Binding(get: { model.tables[tableIndex].esDynamic ?? "" },
+                set: { v in model.tables[tableIndex].esDynamic = v.isEmpty ? nil : v })
     }
 
     private func move(_ index: Int, _ by: Int) {
@@ -412,6 +505,184 @@ struct ModelSQLSheet: View {
         panel.allowedContentTypes = [.init(filenameExtension: "sql") ?? .plainText]
         panel.nameFieldStringValue = "\(model.name).sql"
         if panel.runModal() == .OK, let url = panel.url { SaveFile.write(Data(sql.utf8), to: url) }
+    }
+}
+
+// MARK: - 매핑 추출 (ES 모델 → PUT 인덱스)
+
+/// ES 설계 모델을 PUT 인덱스 매핑 요청으로 뽑아 콘솔로 열거나 복사한다 (SQL 추출의 ES 판).
+struct ESMappingExtractSheet: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let model: DataModel
+
+    private var text: String { ESModelGen.mappingRequests(model) }
+    private var indexCount: Int { model.tables.filter { !ESModelGen.indexName($0).isEmpty }.count }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(tr("매핑 추출 · %@", model.name), systemImage: "doc.text").font(.headline)
+                Spacer()
+                Text(tr("인덱스 %@개", "\(indexCount)")).foregroundStyle(.secondary).font(.callout)
+            }
+            Text(tr("인덱스 이름·필드 이름은 물리명(영문)으로 써야 ES 에서 만들어져요."))
+                .font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                Text(text.isEmpty ? tr("아직 인덱스가 없어요. 테이블(인덱스)을 추가하세요.") : text)
+                    .font(.system(.callout, design: .monospaced))
+                    .textSelection(.enabled)
+                    .foregroundStyle(text.isEmpty ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+            }
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            HStack {
+                Text(tr("콘솔은 한 번에 요청 하나만 보내요. 여러 인덱스는 위에서부터 하나씩 보내세요."))
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(tr("닫기")) { dismiss() }.keyboardShortcut(.cancelAction)
+                if !text.isEmpty {
+                    CopyButton(title: tr("복사")) { text }
+                    Button(tr("콘솔로 열기")) {
+                        if let es = app.selectedES {
+                            es.consoleText = text
+                            es.consoleReloadToken += 1
+                            app.mode = .query
+                        }
+                        dismiss()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(app.selectedES == nil)
+                    .help(app.selectedES == nil ? tr("먼저 ES 접속을 연결하세요.")
+                                                : tr("연결된 ES 콘솔에 넣어요. 보내기는 직접 하세요."))
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 760, height: 560)
+    }
+}
+
+// MARK: - 비교 · 적용 (ES 모델 ↔ 라이브 인덱스 진단)
+
+/// 설계 모델을 라이브 인덱스 매핑과 비교해 "즉시 추가" 와 "reindex 필요" 를 진단하고 콘솔로 넘긴다.
+struct ESMappingSyncSheet: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let model: DataModel
+    @State private var loaded = false
+
+    private var es: ESWorkspace? { app.selectedES }
+
+    private func isLive(_ t: ModelTable) -> Bool {
+        guard let es else { return false }
+        let n = ESModelGen.indexName(t)
+        return es.visibleIndices.contains { $0.name == n }
+    }
+
+    private func plan(for t: ModelTable) -> ESMappingDiff.Plan? {
+        guard let es else { return nil }
+        let live = es.modelFields[ESModelGen.indexName(t)] ?? []
+        return ESMappingDiff.plan(model: ESMappingDiff.modelFields(t), live: live)
+    }
+
+    /// 즉시 추가 대상 필드의 모델 컬럼(옵션 포함)을 고른다.
+    private func addedColumns(_ t: ModelTable, _ p: ESMappingDiff.Plan) -> [ModelColumn] {
+        let names = Set(p.added.map(\.name))
+        return t.columns.filter { names.contains(ESModelGen.fieldName($0)) }
+    }
+
+    private func openConsole(_ text: String) {
+        es?.consoleText = text
+        es?.consoleReloadToken += 1
+        app.mode = .query
+        dismiss()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(tr("비교 · 적용 · %@", model.name), systemImage: "arrow.left.arrow.right").font(.headline)
+            if es == nil {
+                Text(tr("먼저 ES 접속을 연결하세요.")).foregroundStyle(.secondary)
+            } else if !loaded {
+                HStack { ProgressView().controlSize(.small); Text(tr("라이브 매핑 불러오는 중…")) }
+                    .foregroundStyle(.secondary)
+            } else if model.tables.isEmpty {
+                Text(tr("모델에 인덱스가 없어요.")).foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(model.tables) { t in row(t) }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack {
+                Text(tr("적용(보내기)은 콘솔에서 직접 하세요. 원본 인덱스는 보존돼요."))
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(tr("닫기")) { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 720, height: 540)
+        .task { await load() }
+    }
+
+    private func load() async {
+        await es?.loadAllModelFields(force: true)
+        loaded = true
+    }
+
+    @ViewBuilder
+    private func row(_ t: ModelTable) -> some View {
+        let index = ESModelGen.indexName(t)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "tablecells").foregroundStyle(Color.accentColor)
+                Text(index.isEmpty ? tr("(이름 없음)") : index).font(.headline)
+                Spacer()
+            }
+            if index.isEmpty {
+                Text(tr("인덱스 이름이 없어요.")).font(.callout).foregroundStyle(.orange)
+            } else if !isLive(t) {
+                Label(tr("라이브에 없는 새 인덱스 — '매핑 추출'로 생성하세요."), systemImage: "plus.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if let p = plan(for: t) {
+                if !p.hasChanges {
+                    Label(tr("변경 없음 — 라이브 매핑과 같아요."), systemImage: "checkmark.circle")
+                        .font(.callout).foregroundStyle(.green)
+                } else {
+                    if !p.added.isEmpty {
+                        Text(tr("즉시 추가 가능: %@", p.added.map(\.name).joined(separator: ", ")))
+                            .font(.callout)
+                        Button(tr("즉시 추가 → 콘솔로")) {
+                            openConsole(ESModelGen.addFieldsRequest(index: index, columns: addedColumns(t, p)))
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    if p.needsReindex {
+                        if !p.typeChanged.isEmpty {
+                            Text(tr("타입 변경: %@", p.typeChanged.map { "\($0.name)" }.joined(separator: ", ")))
+                                .font(.callout).foregroundStyle(.orange)
+                        }
+                        if !p.removed.isEmpty {
+                            Text(tr("삭제: %@", p.removed.map(\.name).joined(separator: ", ")))
+                                .font(.callout).foregroundStyle(.orange)
+                        }
+                        Label(tr("타입 변경·삭제는 바로 못 고쳐요 → reindex 필요"), systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange)
+                        Button(tr("reindex 계획 → 콘솔로")) {
+                            openConsole(ESModelGen.reindexRequests(index: index, model: t))
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+            Divider()
+        }
     }
 }
 
