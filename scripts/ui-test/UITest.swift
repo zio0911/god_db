@@ -96,9 +96,20 @@ final class App {
 
 func post(_ e: CGEvent?) { e?.post(tap: .cghidEventTap) }
 
+/// 클릭 직전 요소의 실제 위치를 다시 읽는다.
+/// 스냅샷(find) 이후 목록이 스크롤돼 좌표가 바뀌어도 빗나가지 않도록,
+/// 먼저 보이게 스크롤(AXScrollToVisible, 지원 안 하면 무시)한 뒤 현재 frame 을 조회한다.
+func liveFrame(_ n: Node) -> CGRect {
+    if AXUIElementPerformAction(n.el, "AXScrollToVisible" as CFString) == .success {
+        Thread.sleep(forTimeInterval: 0.1)
+    }
+    let f = frameOf(n.el)
+    return (f.width > 0 && f.height > 0) ? f : n.frame
+}
+
 func click(_ n: Node, right: Bool = false, double: Bool = false) {
-    let p = CGPoint(x: n.frame.midX, y: n.frame.midY)
-    clickAt(p, right: right, double: double)
+    let f = liveFrame(n)
+    clickAt(CGPoint(x: f.midX, y: f.midY), right: right, double: double)
 }
 
 func clickAt(_ p: CGPoint, right: Bool = false, double: Bool = false, flags: CGEventFlags = []) {
@@ -125,7 +136,8 @@ func cmdClick(_ n: Node) {
     down?.flags = .maskCommand
     post(down)
     Thread.sleep(forTimeInterval: 0.05)
-    clickAt(CGPoint(x: n.frame.midX, y: n.frame.midY), flags: .maskCommand)
+    let f = liveFrame(n)
+    clickAt(CGPoint(x: f.midX, y: f.midY), flags: .maskCommand)
     post(CGEvent(keyboardEventSource: nil, virtualKey: 55, keyDown: false))
     Thread.sleep(forTimeInterval: 0.2)
 }
